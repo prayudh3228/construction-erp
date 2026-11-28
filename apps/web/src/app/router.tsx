@@ -15,6 +15,7 @@ import { AccountSecurityPage } from '@/pages/AccountSecurityPage';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { UsersAdminPage } from '@/pages/UsersAdminPage';
 import { StatusPage } from '@/pages/StatusPage';
 import { TwoFactorSetupPage } from '@/pages/TwoFactorSetupPage';
 import { TwoFactorVerifyPage } from '@/pages/TwoFactorVerifyPage';
@@ -183,6 +184,12 @@ const accountSecurityRoute = createRoute({
   component: AccountSecurityPage,
 });
 
+const usersAdminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'admin/users',
+  component: UsersAdminPage,
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -196,7 +203,13 @@ export const routeTree = rootRoute.addChildren([
   twoFactorSetupRoute,
   changePasswordRoute,
   statusRoute,
-  appRoute.addChildren([indexRoute, designSystemRoute, accountSecurityRoute, departmentRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    designSystemRoute,
+    accountSecurityRoute,
+    usersAdminRoute,
+    departmentRoute,
+  ]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {
