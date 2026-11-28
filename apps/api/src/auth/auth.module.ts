@@ -24,6 +24,6 @@ import { type Env } from '../config/env';
     // Global: every route in every module is signed-in-only unless marked @Public().
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
-  exports: [AuthService],
+  exports: [AuthService, CLOCK],
 })
 export class AuthModule {}

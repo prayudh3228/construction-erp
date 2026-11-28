@@ -437,6 +437,29 @@ export class AuthService {
     });
   }
 
+  /**
+   * Ask for the password again before a sensitive change. Counts on the shared attempt counter:
+   * wrong is 400, and when that was the last try the account locks and every session ends.
+   */
+  async confirmPassword(auth: Authenticated, password: string | undefined): Promise<void> {
+    const now = this.clock.now();
+    const reserved = await this.reserveAttempt(auth.user.id, now);
+    if (!reserved) {
+      await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      throw this.unauthenticated();
+    }
+    if (password && (await this.verifyGated(password, auth.user.passwordHash))) return;
+    if (await this.afterFailure(auth.user.id, reserved.failedLoginCount, now)) {
+      await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      throw this.unauthenticated();
+    }
+    throw apiError(
+      HttpStatus.BAD_REQUEST,
+      AUTH_ERROR_CODES.wrongCurrentPassword,
+      password ? 'Your password is not right.' : 'Enter your password to confirm this change.',
+    );
+  }
+
   /** Sign out the session a token belongs to, if any (signing in over an old session). */
   async revokeToken(token: unknown, reason: string): Promise<void> {
     if (!looksLikeSessionToken(token)) return;

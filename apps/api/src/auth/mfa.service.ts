@@ -97,7 +97,7 @@ export class MfaService {
         'Start the setup first, then enter the code from your app.',
       );
     }
-    if (!auth.freshFromPassword) await this.confirmPassword(auth, password);
+    if (!auth.freshFromPassword) await this.auth.confirmPassword(auth, password);
     const step = await this.checkTotp(auth, secret, code);
     const now = this.clock.now();
     const recoveryCodes = newRecoveryCodes();
@@ -200,7 +200,7 @@ export class MfaService {
     if (!user.totpEnabledAt || !user.totpSecret) {
       throw apiError(HttpStatus.CONFLICT, 'MFA_NOT_ENABLED', 'Two-factor sign-in is not on.');
     }
-    await this.confirmPassword(auth, password);
+    await this.auth.confirmPassword(auth, password);
     const step = await this.checkTotp(auth, this.box.decrypt(user.totpSecret), code);
     const recoveryCodes = newRecoveryCodes();
     await this.prisma.$transaction(async (tx) => {
@@ -229,7 +229,7 @@ export class MfaService {
     if (!user.totpEnabledAt || !user.totpSecret) {
       throw apiError(HttpStatus.CONFLICT, 'MFA_NOT_ENABLED', 'Two-factor sign-in is not on.');
     }
-    await this.confirmPassword(auth, password);
+    await this.auth.confirmPassword(auth, password);
     await this.checkTotp(auth, this.box.decrypt(user.totpSecret), code);
     return this.prisma.$transaction(async (tx) => {
       await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
@@ -238,29 +238,6 @@ export class MfaService {
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null, failedLoginCount: 0 },
       });
     });
-  }
-
-  /**
-   * Ask for the password again before a sensitive change. Counts on the shared attempt counter:
-   * wrong is 400, and when that was the last try the account locks and every session ends.
-   */
-  private async confirmPassword(auth: Authenticated, password: string | undefined): Promise<void> {
-    const now = this.clock.now();
-    const reserved = await this.auth.reserveAttempt(auth.user.id, now);
-    if (!reserved) {
-      await this.auth.revokeAllSessions(auth.user.id, 'too_many_attempts');
-      throw this.auth.unauthenticated();
-    }
-    if (password && (await this.auth.verifyGated(password, auth.user.passwordHash))) return;
-    if (await this.auth.afterFailure(auth.user.id, reserved.failedLoginCount, now)) {
-      await this.auth.revokeAllSessions(auth.user.id, 'too_many_attempts');
-      throw this.auth.unauthenticated();
-    }
-    throw apiError(
-      HttpStatus.BAD_REQUEST,
-      AUTH_ERROR_CODES.wrongCurrentPassword,
-      password ? 'Your password is not right.' : 'Enter your password to confirm this change.',
-    );
   }
 
   /**
