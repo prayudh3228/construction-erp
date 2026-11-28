@@ -448,7 +448,14 @@ export class AuthService {
       await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
       throw this.unauthenticated();
     }
-    if (password && (await this.verifyGated(password, auth.user.passwordHash))) return;
+    if (password && (await this.verifyGated(password, auth.user.passwordHash))) {
+      // Right: give back the try this check reserved (not a full reset of earlier failures).
+      await this.prisma.user.update({
+        where: { id: auth.user.id },
+        data: { failedLoginCount: { decrement: 1 } },
+      });
+      return;
+    }
     if (await this.afterFailure(auth.user.id, reserved.failedLoginCount, now)) {
       await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
       throw this.unauthenticated();

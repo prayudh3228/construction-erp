@@ -40,11 +40,19 @@ export const adminUserSchema = z.object({
 });
 export type AdminUser = z.infer<typeof adminUserSchema>;
 
+/** The signed-in admin's own password, asked again for actions that grant access. */
+const adminPasswordSchema = z
+  .string()
+  .min(1, 'Enter your password.')
+  .max(PASSWORD_MAX_LENGTH * 4);
+
 export const createUserRequestSchema = z.object({
   username: usernameSchema,
   displayName: z.string().trim().min(1, 'Enter a name.').max(120),
   email: emailSchema.optional(),
   role: roleKeySchema,
+  /** Creating an account grants access: the admin confirms with their own password. */
+  password: adminPasswordSchema,
 });
 export type CreateUserRequest = z.infer<typeof createUserRequestSchema>;
 
@@ -54,9 +62,11 @@ export const updateUserRequestSchema = z
     /** null removes the email. */
     email: emailSchema.nullable(),
     role: roleKeySchema,
+    /** Needed when the role changes (that changes what the person may do). */
+    password: adminPasswordSchema,
   })
   .partial()
-  .refine((v) => Object.keys(v).length > 0, 'Nothing to change.');
+  .refine((v) => Object.keys(v).some((k) => k !== 'password'), 'Nothing to change.');
 export type UpdateUserRequest = z.infer<typeof updateUserRequestSchema>;
 
 /** Sensitive admin actions ask for the admin's own password again. */

@@ -97,13 +97,21 @@ export class UsersService {
     }
   }
 
-  /** The company must always keep at least one active Admin. */
-  private async assertNotLastAdmin(target: User, what: string): Promise<void> {
-    if (target.roleKey !== 'admin' || target.status !== 'ACTIVE') return;
-    const others = await this.prisma.user.count({
-      where: { roleKey: 'admin', status: 'ACTIVE', id: { not: target.id } },
-    });
-    if (others === 0) {
+  /**
+   * The company must always keep at least one active Admin. Runs inside the transaction that
+   * makes the change, after locking every active Admin row, so two admins demoting or
+   * deactivating each other at the same moment cannot leave none: the second waits for the
+   * first, then sees the new state.
+   */
+  private async assertNotLastAdmin(
+    tx: Prisma.TransactionClient,
+    targetId: string,
+    what: string,
+  ): Promise<void> {
+    const admins = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM users WHERE role_key = 'admin' AND status = 'ACTIVE' FOR UPDATE`;
+    if (!admins.some((a) => a.id === targetId)) return; // not an active admin (any more)
+    if (admins.length <= 1) {
       throw apiError(
         HttpStatus.CONFLICT,
         ADMIN_ERROR_CODES.lastAdmin,
@@ -132,7 +140,8 @@ export class UsersService {
     throw error;
   }
 
-  async create(input: CreateUserRequest): Promise<TemporaryPasswordResponse> {
+  async create(actor: Authenticated, input: CreateUserRequest): Promise<TemporaryPasswordResponse> {
+    await this.auth.confirmPassword(actor, input.password);
     const temporaryPassword = newTemporaryPassword(input.username);
     try {
       const user = await this.prisma.user.create({
@@ -153,18 +162,23 @@ export class UsersService {
 
   async update(actor: Authenticated, id: string, input: UpdateUserRequest): Promise<AdminUser> {
     const target = await this.find(id);
-    if (input.role !== undefined && input.role !== target.roleKey) {
+    const roleChange = input.role !== undefined && input.role !== target.roleKey;
+    if (roleChange) {
       this.notOnYourself(actor, target, 'change the role of');
-      if (target.roleKey === 'admin') await this.assertNotLastAdmin(target, 'change the role of');
+      // A new role changes what the person may do: the admin confirms with their password.
+      await this.auth.confirmPassword(actor, input.password);
     }
     try {
-      const user = await this.prisma.user.update({
-        where: { id: target.id },
-        data: {
-          ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
-          ...(input.email !== undefined ? { email: input.email } : {}),
-          ...(input.role !== undefined ? { roleKey: input.role } : {}),
-        },
+      const user = await this.prisma.$transaction(async (tx) => {
+        if (roleChange) await this.assertNotLastAdmin(tx, target.id, 'change the role of');
+        return tx.user.update({
+          where: { id: target.id },
+          data: {
+            ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
+            ...(input.email !== undefined ? { email: input.email } : {}),
+            ...(input.role !== undefined ? { roleKey: input.role } : {}),
+          },
+        });
       });
       return this.toAdminUser(user);
     } catch (e) {
@@ -172,18 +186,38 @@ export class UsersService {
     }
   }
 
-  /** Leaver: cannot sign in any more and every open session ends now. The record stays. */
+  /**
+   * Leaver: cannot sign in any more and every open session ends now, in one transaction (with
+   * the last-Admin check). The record stays for the audit trail.
+   */
   async deactivate(actor: Authenticated, id: string): Promise<AdminUser> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'deactivate');
-    await this.assertNotLastAdmin(target, 'deactivate');
-    if (target.status === 'ACTIVE') await this.auth.deactivateUser(target.id);
-    return this.toAdminUser(await this.find(id));
+    const now = this.clock.now();
+    const user = await this.prisma.$transaction(async (tx) => {
+      await this.assertNotLastAdmin(tx, target.id, 'deactivate');
+      const current = await tx.user.findUniqueOrThrow({ where: { id: target.id } });
+      if (current.status !== 'ACTIVE') return current;
+      await tx.session.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: now, revokedReason: 'user_deactivated' },
+      });
+      return tx.user.update({
+        where: { id: target.id },
+        data: { status: 'DEACTIVATED', deactivatedAt: now },
+      });
+    });
+    return this.toAdminUser(user);
   }
 
   /** Someone coming back: active again, with a new temporary password to change at sign-in. */
-  async reactivate(id: string): Promise<TemporaryPasswordResponse> {
+  async reactivate(
+    actor: Authenticated,
+    id: string,
+    password: string,
+  ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
+    await this.auth.confirmPassword(actor, password);
     if (target.status === 'ACTIVE') {
       throw apiError(HttpStatus.CONFLICT, 'ALREADY_ACTIVE', 'This user is already active.');
     }
@@ -214,21 +248,34 @@ export class UsersService {
   ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset the password of');
+    if (target.status !== 'ACTIVE') {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        'USER_DEACTIVATED',
+        'This user is deactivated. Reactivate them instead; that gives a new temporary password.',
+      );
+    }
     await this.auth.confirmPassword(actor, password);
     const temporaryPassword = newTemporaryPassword(target.username);
-    const user = await this.prisma.user.update({
-      where: { id: target.id },
-      data: {
-        passwordHash: await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST),
-        passwordChangedAt: this.clock.now(),
-        mustChangePassword: true,
-        failedLoginCount: 0,
-        lockedUntil: null,
-      },
+    const passwordHash = await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST);
+    const now = this.clock.now();
+    // New password and the end of their sessions happen together, or not at all.
+    const user = await this.prisma.$transaction(async (tx) => {
+      await tx.session.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: now, revokedReason: 'password_reset_by_admin' },
+      });
+      return tx.user.update({
+        where: { id: target.id },
+        data: {
+          passwordHash,
+          passwordChangedAt: now,
+          mustChangePassword: true,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
     });
-    await this.auth.revokeAllSessions(target.id, 'password_reset_by_admin');
-    // The admin's confirmed try does not count against them.
-    await this.prisma.user.update({ where: { id: actor.user.id }, data: { failedLoginCount: 0 } });
     return { user: this.toAdminUser(user), temporaryPassword };
   }
 
@@ -240,15 +287,19 @@ export class UsersService {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset two-factor for');
     await this.auth.confirmPassword(actor, password);
+    const now = this.clock.now();
+    // Two-factor removed and every session ended together, or not at all.
     const user = await this.prisma.$transaction(async (tx) => {
       await tx.recoveryCode.deleteMany({ where: { userId: target.id } });
+      await tx.session.updateMany({
+        where: { userId: target.id, revokedAt: null },
+        data: { revokedAt: now, revokedReason: 'two_factor_reset_by_admin' },
+      });
       return tx.user.update({
         where: { id: target.id },
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null },
       });
     });
-    await this.auth.revokeAllSessions(target.id, 'two_factor_reset_by_admin');
-    await this.prisma.user.update({ where: { id: actor.user.id }, data: { failedLoginCount: 0 } });
     return this.toAdminUser(user);
   }
 

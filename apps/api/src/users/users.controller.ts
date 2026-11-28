@@ -29,8 +29,11 @@ export class UsersController {
 
   @Post()
   @ApiOperation({ summary: 'Create a user; returns a temporary password ONCE' })
-  create(@Body() body: unknown): Promise<TemporaryPasswordResponse> {
-    return this.users.create(parseBody(createUserRequestSchema, body));
+  create(
+    @CurrentAuth() actor: Authenticated,
+    @Body() body: unknown,
+  ): Promise<TemporaryPasswordResponse> {
+    return this.users.create(actor, parseBody(createUserRequestSchema, body));
   }
 
   @Patch(':id')
@@ -53,8 +56,13 @@ export class UsersController {
   @Post(':id/reactivate')
   @HttpCode(200)
   @ApiOperation({ summary: 'Allow sign-in again; returns a new temporary password ONCE' })
-  reactivate(@Param('id') id: string): Promise<TemporaryPasswordResponse> {
-    return this.users.reactivate(id);
+  reactivate(
+    @CurrentAuth() actor: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<TemporaryPasswordResponse> {
+    const { password } = parseBody(adminConfirmRequestSchema, body);
+    return this.users.reactivate(actor, id, password);
   }
 
   @Post(':id/reset-password')

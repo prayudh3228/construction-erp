@@ -116,7 +116,14 @@ describe('who may manage users', () => {
       const api = as(cookie);
       expect((await api.get('')).status).toBe(403);
       expect(
-        (await api.post('', { username: 'x.y.z', displayName: 'X', role: 'site' })).status,
+        (
+          await api.post('', {
+            username: 'x.y.z',
+            displayName: 'X',
+            role: 'site',
+            password: PASSWORD,
+          })
+        ).status,
       ).toBe(403);
       expect(
         (await api.post(`/${'0'.repeat(8)}-0000-0000-0000-000000000000/deactivate`)).status,
@@ -151,6 +158,7 @@ describe('creating users', () => {
         displayName: 'New Starter',
         email: 'NEW@Example.com',
         role: 'site',
+        password: PASSWORD,
       })
       .expect(201);
     expect(res.body.user).toMatchObject({
@@ -168,7 +176,7 @@ describe('creating users', () => {
     const existing = await makeUser('site');
     const api = as(await signIn((await makeUser('admin')).username));
     const taken = await api
-      .post('', { username: existing.username, displayName: 'X', role: 'site' })
+      .post('', { username: existing.username, displayName: 'X', role: 'site', password: PASSWORD })
       .expect(409);
     expect(taken.body.code).toBe('USERNAME_TAKEN');
     const email = await api
@@ -177,11 +185,69 @@ describe('creating users', () => {
         displayName: 'X',
         email: existing.email,
         role: 'site',
+        password: PASSWORD,
       })
       .expect(409);
     expect(email.body.code).toBe('EMAIL_TAKEN');
-    await api.post('', { username: 'a b', displayName: 'X', role: 'site' }).expect(400);
-    await api.post('', { username: `${PREFIX}ok`, displayName: 'X', role: 'boss' }).expect(400);
+    await api
+      .post('', { username: 'a b', displayName: 'X', role: 'site', password: PASSWORD })
+      .expect(400);
+    await api
+      .post('', { username: `${PREFIX}ok`, displayName: 'X', role: 'boss', password: PASSWORD })
+      .expect(400);
+  });
+});
+
+describe('actions that grant access ask for the admin password', () => {
+  it('creating a user, changing a role and reactivating all need it (a hijacked session cannot add an Admin)', async () => {
+    const target = await makeUser('site');
+    const left = await makeUser('site', { status: 'DEACTIVATED', deactivatedAt: clock.now() });
+    const api = as(await signIn((await makeUser('admin')).username));
+    const noPw = await api.post('', {
+      username: `${PREFIX}sneaky`,
+      displayName: 'X',
+      role: 'admin',
+    });
+    expect(noPw.status).toBe(400);
+    const wrong = await api.post('', {
+      username: `${PREFIX}sneaky`,
+      displayName: 'X',
+      role: 'admin',
+      password: 'not mine',
+    });
+    expect(wrong.body.code).toBe('WRONG_CURRENT_PASSWORD');
+    expect(await prisma.user.count({ where: { username: `${PREFIX}sneaky` } })).toBe(0);
+    const promote = await api.patch(`/${target.id}`, { role: 'admin' });
+    expect(promote.body.code).toBe('WRONG_CURRENT_PASSWORD');
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).roleKey).toBe(
+      'site',
+    );
+    await api.post(`/${left.id}/reactivate`, { password: 'not mine' }).expect(400);
+    // Changing only the name needs no password.
+    await api.patch(`/${target.id}`, { displayName: 'Just A Name' }).expect(200);
+  });
+
+  it('a confirmed password gives back its try; earlier failures still count', async () => {
+    const admin = await makeUser('admin');
+    const api = as(await signIn(admin.username));
+    await prisma.user.update({ where: { id: admin.id }, data: { failedLoginCount: 2 } });
+    await api
+      .post('', {
+        username: `${PREFIX}fine`,
+        displayName: 'Fine',
+        role: 'site',
+        password: PASSWORD,
+      })
+      .expect(201);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).failedLoginCount,
+    ).toBe(2);
+  });
+
+  it('admin answers (with temporary passwords) are never cached', async () => {
+    const api = as(await signIn((await makeUser('admin')).username));
+    const res = await api.get('').expect(200);
+    expect(res.headers['cache-control']).toBe('no-store');
   });
 });
 
@@ -190,7 +256,12 @@ describe('editing users', () => {
     const target = await makeUser('site');
     const api = as(await signIn((await makeUser('admin')).username));
     const res = await api
-      .patch(`/${target.id}`, { displayName: 'Renamed', email: null, role: 'stores' })
+      .patch(`/${target.id}`, {
+        displayName: 'Renamed',
+        email: null,
+        role: 'stores',
+        password: PASSWORD,
+      })
       .expect(200);
     expect(res.body).toMatchObject({ displayName: 'Renamed', email: null, role: 'stores' });
   });
@@ -199,7 +270,7 @@ describe('editing users', () => {
     const admin = await makeUser('admin');
     await makeUser('admin'); // another admin exists
     const res = await as(await signIn(admin.username))
-      .patch(`/${admin.id}`, { role: 'site' })
+      .patch(`/${admin.id}`, { role: 'site', password: PASSWORD })
       .expect(409);
     expect(res.body.code).toBe('NOT_ON_YOURSELF');
   });
@@ -233,12 +304,13 @@ describe('leavers', () => {
   it('reactivation gives a new temporary password that must be changed', async () => {
     const target = await makeUser('site', { status: 'DEACTIVATED', deactivatedAt: clock.now() });
     const api = as(await signIn((await makeUser('admin')).username));
-    const res = await api.post(`/${target.id}/reactivate`).expect(200);
+    await api.post(`/${target.id}/reactivate`).expect(400); // no password
+    const res = await api.post(`/${target.id}/reactivate`, { password: PASSWORD }).expect(200);
     expect(res.body.user).toMatchObject({ status: 'active', mustChangePassword: true });
     await login(target.username).expect(401); // old password no longer works
     const back = await login(target.username, res.body.temporaryPassword).expect(200);
     expect(back.body.user.mustChangePassword).toBe(true);
-    await api.post(`/${target.id}/reactivate`).expect(409);
+    await api.post(`/${target.id}/reactivate`, { password: PASSWORD }).expect(409);
   });
 });
 
@@ -291,7 +363,7 @@ describe('the company always keeps an active Admin', () => {
     await withOnlyOneAdmin(async (lone) => {
       const actor = await actorWithRole('director');
       await expect(
-        app.get(UsersService).update(actor, lone.id, { role: 'site' }),
+        app.get(UsersService).update(actor, lone.id, { role: 'site', password: PASSWORD }),
       ).rejects.toMatchObject({
         response: { code: 'LAST_ADMIN' },
       });
@@ -302,11 +374,59 @@ describe('the company always keeps an active Admin', () => {
     });
   });
 
+  it('two admins demoting each other at the same moment cannot leave none', async () => {
+    const others = await prisma.user.findMany({ where: { roleKey: 'admin', status: 'ACTIVE' } });
+    await prisma.user.updateMany({
+      where: { id: { in: others.map((o) => o.id) } },
+      data: { status: 'DEACTIVATED' },
+    });
+    try {
+      const a = await makeUser('admin');
+      const b = await makeUser('admin');
+      const asA = as(await signIn(a.username));
+      const asB = as(await signIn(b.username));
+      const results = await Promise.all([
+        asA.patch(`/${b.id}`, { role: 'site', password: PASSWORD }),
+        asB.patch(`/${a.id}`, { role: 'site', password: PASSWORD }),
+      ]);
+      const left = await prisma.user.count({ where: { roleKey: 'admin', status: 'ACTIVE' } });
+      expect(left).toBe(1);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    } finally {
+      await prisma.user.updateMany({
+        where: { id: { in: others.map((o) => o.id) } },
+        data: { status: 'ACTIVE' },
+      });
+    }
+  });
+
+  it('two admins deactivating each other at the same moment cannot leave none', async () => {
+    const others = await prisma.user.findMany({ where: { roleKey: 'admin', status: 'ACTIVE' } });
+    await prisma.user.updateMany({
+      where: { id: { in: others.map((o) => o.id) } },
+      data: { status: 'DEACTIVATED' },
+    });
+    try {
+      const a = await makeUser('admin');
+      const b = await makeUser('admin');
+      const asA = as(await signIn(a.username));
+      const asB = as(await signIn(b.username));
+      await Promise.all([asA.post(`/${b.id}/deactivate`), asB.post(`/${a.id}/deactivate`)]);
+      const left = await prisma.user.count({ where: { roleKey: 'admin', status: 'ACTIVE' } });
+      expect(left).toBe(1);
+    } finally {
+      await prisma.user.updateMany({
+        where: { id: { in: others.map((o) => o.id) } },
+        data: { status: 'ACTIVE' },
+      });
+    }
+  });
+
   it('with a second active Admin, demoting or deactivating one is allowed', async () => {
     const a = await makeUser('admin');
     const b = await makeUser('admin');
     const api = as(await signIn(a.username));
-    await api.patch(`/${b.id}`, { role: 'site' }).expect(200);
+    await api.patch(`/${b.id}`, { role: 'site', password: PASSWORD }).expect(200);
   });
 });
 
@@ -338,6 +458,13 @@ describe('resets and unlock', () => {
     await http().get('/api/auth/me').set('Cookie', theirs).expect(401);
     const next = await login(target.username).expect(200);
     expect(next.body.session.stage).toBe('mfa_setup');
+  });
+
+  it('a deactivated user gets Reactivate, not a password reset', async () => {
+    const target = await makeUser('site', { status: 'DEACTIVATED', deactivatedAt: clock.now() });
+    const api = as(await signIn((await makeUser('admin')).username));
+    const res = await api.post(`/${target.id}/reset-password`, { password: PASSWORD }).expect(409);
+    expect(res.body.code).toBe('USER_DEACTIVATED');
   });
 
   it('an admin cannot reset their own password or two-factor here', async () => {
