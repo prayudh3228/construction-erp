@@ -1,5 +1,6 @@
 import {
   AUTH_ERROR_CODES,
+  type Action,
   type AuthUser,
   type DepartmentAccess,
   type LoginResponse,
@@ -7,8 +8,10 @@ import {
   type MfaEnableResponse,
   type MfaSetupResponse,
   type MfaStatus,
-  ROLE_LABELS,
+  type ModuleKey,
   type SessionInfo,
+  can,
+  departmentAccessFor,
   loginResponseSchema,
   meResponseSchema,
   mfaEnableResponseSchema,
@@ -107,27 +110,23 @@ export const meQuery = queryOptions({
   retry: false,
 });
 
-/**
- * What screens may SHOW. PROVISIONAL: every signed-in user sees every department until Phase 3
- * returns the user's real department access from the API. The API enforces access, not this.
- */
-type AccessResolver = (user: AuthUser) => DepartmentAccess;
-let resolveAccess: AccessResolver = () => ({ all: true });
-/** Tests only, until Phase 3. */
-export function setAccessResolver(next: AccessResolver): void {
-  resolveAccess = next;
-}
-
 export interface Session {
   user: AuthUser & { name: string; roleLabel: string };
+  /** Departments the sidebar shows (from the user's permissions). */
   access: DepartmentAccess;
+  /**
+   * Whether the user's role holds a permission. Only decides what screens SHOW (buttons, links);
+   * the API checks every request itself (docs/PERMISSIONS.md).
+   */
+  can: (module: ModuleKey, action: Action) => boolean;
   info: SessionInfo;
 }
 
 export function toSession(me: MeResponse): Session {
   return {
-    user: { ...me.user, name: me.user.displayName, roleLabel: ROLE_LABELS[me.user.role] },
-    access: resolveAccess(me.user),
+    user: { ...me.user, name: me.user.displayName, roleLabel: me.user.roleName },
+    access: departmentAccessFor(me.user.access),
+    can: (module, action) => can(me.user.access, module, action),
     info: me.session,
   };
 }

@@ -2,9 +2,9 @@ import {
   type AdminUser,
   ADMIN_ERROR_CODES,
   AUTH_ERROR_CODES,
-  ROLE_KEYS,
-  ROLE_LABELS,
-  type RoleKey,
+  PROJECT_TYPE_LABELS,
+  type ProjectSummary,
+  type RoleOption,
   type TemporaryPasswordResponse,
   type UpdateUserRequest,
   createUserRequestSchema,
@@ -13,16 +13,17 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ColumnDef } from '@tanstack/react-table';
 import { Copy, MoreHorizontal, ShieldAlert, UserPlus } from 'lucide-react';
-import { type FormEvent, useMemo, useState } from 'react';
+import { type ComponentProps, type FormEvent, useMemo, useState } from 'react';
 import { isApiError } from '@/api/client';
 import { usePageTitle } from '@/app/page-title';
 import { useSession } from '@/app/auth';
 import { DataTable } from '@/components/data-table/data-table';
 import { IndianDate } from '@/components/format';
 import { PageHeader } from '@/components/page-header';
-import { EmptyState } from '@/components/states';
+import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -39,7 +40,13 @@ import {
 import { FormField } from '@/components/ui/form-field';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { toast } from '@/components/ui/toaster';
-import { usersClient, usersQueryKey } from '@/data/users';
+import { useProjects } from '@/data/projects';
+import {
+  roleOptionsQueryKey,
+  userProjectsQueryKey,
+  usersClient,
+  usersQueryKey,
+} from '@/data/users';
 
 type Dialogs =
   | { kind: 'add' }
@@ -48,6 +55,7 @@ type Dialogs =
   | { kind: 'reactivate'; user: AdminUser }
   | { kind: 'reset-password'; user: AdminUser }
   | { kind: 'reset-two-factor'; user: AdminUser }
+  | { kind: 'projects'; user: AdminUser }
   | { kind: 'temporary-password'; name: string; password: string };
 
 const GENERIC_ERROR = 'Something went wrong. Please try again.';
@@ -55,17 +63,27 @@ const errorText = (e: unknown) => (isApiError(e) ? e.message : GENERIC_ERROR);
 
 const STATUS_LABELS = { active: 'Active', deactivated: 'Deactivated' } as const;
 
-/** Admin-only screen to manage accounts. The API enforces every rule; this only presents them. */
+/** Screen to manage accounts (users:view). The API enforces every rule; this only presents them. */
 export function UsersAdminPage() {
   usePageTitle('Users');
   const session = useSession();
   const queryClient = useQueryClient();
-  const isAdmin = session?.user.role === 'admin';
+  // What the screen SHOWS follows the role's permissions; the API checks every call itself.
+  const canView = session?.can('users', 'view') ?? false;
+  const canCreate = session?.can('users', 'create') ?? false;
+  const canEdit = session?.can('users', 'edit') ?? false;
   const users = useQuery({
     queryKey: usersQueryKey,
     queryFn: () => usersClient().list(),
-    enabled: isAdmin,
+    enabled: canView,
   });
+  // Roles come from the API so roles added on the Roles screen appear here too.
+  const roleOptionsQuery = useQuery({
+    queryKey: roleOptionsQueryKey,
+    queryFn: () => usersClient().roleOptions(),
+    enabled: canView,
+  });
+  const roleOptions = useMemo(() => roleOptionsQuery.data ?? [], [roleOptionsQuery.data]);
   const [dialog, setDialog] = useState<Dialogs | null>(null);
   const selfId = session?.user.id;
 
@@ -108,10 +126,10 @@ export function UsersAdminPage() {
         filterFn: 'equalsString',
         meta: {
           filterAllLabel: 'All roles',
-          searchText: (u) => ROLE_LABELS[u.role],
-          filterOptions: ROLE_KEYS.map((value) => ({ value, label: ROLE_LABELS[value] })),
+          searchText: (u) => u.roleName,
+          filterOptions: roleOptions.map((r) => ({ value: r.key, label: r.name })),
         },
-        cell: ({ row }) => ROLE_LABELS[row.original.role],
+        cell: ({ row }) => row.original.roleName,
       },
       {
         accessorKey: 'status',
@@ -160,23 +178,24 @@ export function UsersAdminPage() {
           <RowActions
             user={row.original}
             isSelf={row.original.id === selfId}
+            canEdit={canEdit}
             onOpen={setDialog}
             onUnlock={() => void run.unlock(row.original)}
           />
         ),
       },
     ],
-    [selfId, run],
+    [selfId, run, roleOptions, canEdit],
   );
 
   if (!session) return null;
-  if (!isAdmin) {
+  if (!canView) {
     return (
       <div className="space-y-6">
         <PageHeader title="Users" />
         <EmptyState
           icon={<ShieldAlert aria-hidden />}
-          title="Only Admins can manage users"
+          title="You do not have access to Users"
           description="Ask an Admin if you need an account changed."
         />
       </div>
@@ -204,10 +223,12 @@ export function UsersAdminPage() {
         title="Users"
         description="Create accounts, deactivate leavers, reset passwords and two-factor."
         actions={
-          <Button onClick={() => setDialog({ kind: 'add' })}>
-            <UserPlus aria-hidden />
-            Add user
-          </Button>
+          canCreate ? (
+            <Button onClick={() => setDialog({ kind: 'add' })}>
+              <UserPlus aria-hidden />
+              Add user
+            </Button>
+          ) : undefined
         }
       />
       <DataTable
@@ -225,6 +246,7 @@ export function UsersAdminPage() {
 
       {dialog?.kind === 'add' && (
         <AddUserDialog
+          roles={roleOptions}
           onClose={close}
           onCreated={async (result) => {
             toast.success(`Added ${result.user.displayName}.`);
@@ -235,6 +257,7 @@ export function UsersAdminPage() {
       {dialog?.kind === 'edit' && (
         <EditUserDialog
           user={dialog.user}
+          roles={roleOptions}
           isSelf={dialog.user.id === selfId}
           onClose={close}
           onSaved={(u) => done(`Saved ${u.displayName}.`)}
@@ -286,6 +309,13 @@ export function UsersAdminPage() {
           }}
         />
       )}
+      {dialog?.kind === 'projects' && (
+        <ProjectsDialog
+          user={dialog.user}
+          onClose={close}
+          onSaved={() => done(`Saved projects for ${dialog.user.displayName}.`)}
+        />
+      )}
       {dialog?.kind === 'temporary-password' && (
         <TemporaryPasswordDialog name={dialog.name} password={dialog.password} onClose={close} />
       )}
@@ -296,15 +326,19 @@ export function UsersAdminPage() {
 function RowActions({
   user,
   isSelf,
+  canEdit,
   onOpen,
   onUnlock,
 }: {
   user: AdminUser;
   isSelf: boolean;
+  canEdit: boolean;
   onOpen: (d: Dialogs) => void;
   onUnlock: () => void;
 }) {
   const active = user.status === 'active';
+  // Every action in the menu changes the account, so a view-only role gets no menu.
+  if (!canEdit) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -314,6 +348,11 @@ function RowActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => onOpen({ kind: 'edit', user })}>Edit</DropdownMenuItem>
+        {!isSelf && active && (
+          <DropdownMenuItem onSelect={() => onOpen({ kind: 'projects', user })}>
+            Projects…
+          </DropdownMenuItem>
+        )}
         {!isSelf && active && (
           <DropdownMenuItem onSelect={() => onOpen({ kind: 'reset-password', user })}>
             Reset password
@@ -353,17 +392,43 @@ function fieldErrors(issues: readonly { path: PropertyKey[]; message: string }[]
   return out;
 }
 
+/** Gets id and aria-* from FormField through the rest props. */
+function RoleSelect({
+  roles,
+  value,
+  onChange,
+  ...props
+}: Omit<ComponentProps<'select'>, 'onChange'> & {
+  roles: RoleOption[];
+  value: string;
+  onChange: (key: string) => void;
+}) {
+  return (
+    <NativeSelect value={value} onChange={(e) => onChange(e.target.value)} {...props}>
+      {/* The list may still be loading, or the current role may have been removed meanwhile. */}
+      {!roles.some((r) => r.key === value) && <option value={value}>{value}</option>}
+      {roles.map((r) => (
+        <option key={r.key} value={r.key}>
+          {r.name}
+        </option>
+      ))}
+    </NativeSelect>
+  );
+}
+
 function AddUserDialog({
+  roles,
   onClose,
   onCreated,
 }: {
+  roles: RoleOption[];
   onClose: () => void;
   onCreated: (result: TemporaryPasswordResponse) => Promise<void>;
 }) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
-  const [role, setRole] = useState<RoleKey>('site');
+  const [role, setRole] = useState('site');
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -433,13 +498,7 @@ function AddUserDialog({
             />
           </FormField>
           <FormField label="Role" required error={errors.role}>
-            <NativeSelect value={role} onChange={(e) => setRole(e.target.value as RoleKey)}>
-              {ROLE_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {ROLE_LABELS[key]}
-                </option>
-              ))}
-            </NativeSelect>
+            <RoleSelect roles={roles} value={role} onChange={setRole} />
           </FormField>
           <FormField
             label="Your password"
@@ -475,18 +534,20 @@ function AddUserDialog({
 
 function EditUserDialog({
   user,
+  roles,
   isSelf,
   onClose,
   onSaved,
 }: {
   user: AdminUser;
+  roles: RoleOption[];
   isSelf: boolean;
   onClose: () => void;
   onSaved: (user: AdminUser) => Promise<void>;
 }) {
   const [displayName, setDisplayName] = useState(user.displayName);
   const [email, setEmail] = useState(user.email ?? '');
-  const [role, setRole] = useState<RoleKey>(user.role);
+  const [role, setRole] = useState(user.role);
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -552,17 +613,7 @@ function EditUserDialog({
             error={errors.role}
             hint={isSelf ? 'You cannot change your own role.' : undefined}
           >
-            <NativeSelect
-              value={role}
-              disabled={isSelf}
-              onChange={(e) => setRole(e.target.value as RoleKey)}
-            >
-              {ROLE_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {ROLE_LABELS[key]}
-                </option>
-              ))}
-            </NativeSelect>
+            <RoleSelect roles={roles} value={role} disabled={isSelf} onChange={setRole} />
           </FormField>
           {role !== user.role && (
             <FormField
@@ -595,6 +646,204 @@ function EditUserDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Assign a user to projects (needed by roles that do not see every project). */
+function ProjectsDialog({
+  user,
+  onClose,
+  onSaved,
+}: {
+  user: AdminUser;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const assigned = useQuery({
+    queryKey: userProjectsQueryKey(user.id),
+    queryFn: () => usersClient().userProjects(user.id),
+    // Always read the current assignments before editing them.
+    gcTime: 0,
+  });
+  const projects = useProjects();
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogTitle>Projects for {user.displayName}</DialogTitle>
+        <DialogDescription>Choose the projects this person may work on.</DialogDescription>
+        {assigned.isPending || projects.isPending ? (
+          <LoadingState label="Loading projects…" rows={3} />
+        ) : assigned.isError || projects.isError ? (
+          <ErrorState
+            title="Could not load projects"
+            onRetry={() => {
+              void assigned.refetch();
+              void projects.refetch();
+            }}
+          />
+        ) : (
+          <ProjectsForm
+            user={user}
+            allProjects={assigned.data.allProjects}
+            initial={assigned.data.projectIds}
+            projects={projects.data}
+            onClose={onClose}
+            onSaved={onSaved}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ProjectsForm({
+  user,
+  allProjects,
+  initial,
+  projects,
+  onClose,
+  onSaved,
+}: {
+  user: AdminUser;
+  allProjects: boolean;
+  initial: string[];
+  projects: ProjectSummary[];
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [selected, setSelected] = useState(() => new Set(initial));
+  const [search, setSearch] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = projects.filter((p) => {
+    const hay = `${p.code} ${p.name} ${p.city ?? ''} ${p.type}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+  const toggle = (id: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const setShown = (on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const p of shown) {
+        if (on) next.add(p.id);
+        else next.delete(p.id);
+      }
+      return next;
+    });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!password) {
+      setPasswordError('Enter your password.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setPasswordError(undefined);
+    try {
+      await usersClient().setUserProjects(user.id, {
+        projectIds: projects.filter((p) => selected.has(p.id)).map((p) => p.id),
+        password,
+      });
+      await onSaved();
+    } catch (err) {
+      const message = errorText(err);
+      if (isApiError(err) && err.code === AUTH_ERROR_CODES.wrongCurrentPassword) {
+        setPasswordError(message);
+      } else setError(message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
+      {allProjects && (
+        <p className="rounded-md border border-border bg-info-subtle p-3 text-sm text-info-foreground">
+          The {user.roleName} role sees every project, so these assignments only matter if the role
+          is changed later.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          type="search"
+          aria-label="Search projects"
+          placeholder="Search code, name, city or type…"
+          className="min-w-0 flex-1"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Button variant="outline" size="sm" onClick={() => setShown(true)}>
+          Select all
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => setShown(false)}>
+          Select none
+        </Button>
+      </div>
+      <fieldset className="min-w-0">
+        <legend className="sr-only">Projects</legend>
+        <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-md border border-border">
+          {shown.length === 0 && (
+            <li className="p-3 text-sm text-muted-foreground">No projects match.</li>
+          )}
+          {shown.map((p) => (
+            <li key={p.id}>
+              <label className="flex cursor-pointer items-start gap-3 p-3 text-sm hover:bg-surface-muted">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={selected.has(p.id)}
+                  onCheckedChange={(v) => toggle(p.id, v === true)}
+                  aria-label={`${p.code} ${p.name}`}
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">{p.code}</span> {p.name}
+                  <span className="block text-xs text-muted-foreground">
+                    {[p.city, PROJECT_TYPE_LABELS[p.type]].filter(Boolean).join(' · ')}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {selected.size} of {projects.length} projects selected.
+      </p>
+      <FormField
+        label="Your password"
+        required
+        error={passwordError}
+        hint="Giving access to projects needs your password."
+      >
+        <Input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </FormField>
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="submit" loading={busy}>
+          Save projects
+        </Button>
+      </DialogFooter>
+    </form>
   );
 }
 

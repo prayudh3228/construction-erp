@@ -4,6 +4,7 @@ import { afterEach, beforeEach, vi } from 'vitest';
 import { resetApiActivity } from './api/client';
 import { demoProjectsSource, setProjectsSource } from './data/projects';
 import { resetFakeAuth } from './test/fake-auth';
+import { resetFakeRoles } from './test/fake-roles';
 import { resetFakeUsers } from './test/fake-users';
 
 // jsdom lacks a few browser APIs that Radix UI and cmdk call.
@@ -35,6 +36,7 @@ configure({ asyncUtilTimeout: 3000 });
 beforeEach(() => {
   resetFakeAuth();
   resetFakeUsers();
+  resetFakeRoles();
   resetApiActivity();
 });
 

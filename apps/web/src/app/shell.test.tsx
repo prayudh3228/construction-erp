@@ -1,11 +1,11 @@
 import { DEPARTMENTS, type ProjectSummary } from '@erp/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { setProjectsSource } from '@/data/projects';
+import { httpProjectsSource, setProjectsSource } from '@/data/projects';
 import { axeViolations } from '@/test/axe';
 import { currentUrl, renderApp, signIn } from '@/test/render-app';
 import { ApiRequestError } from '@/api/client';
-import { FAKE_PASSWORD, fakeAuth } from '@/test/fake-auth';
+import { FAKE_PASSWORD, fakeAuth, roleAccess } from '@/test/fake-auth';
 
 const sidebar = () => screen.getAllByRole('navigation', { name: 'Departments' })[0]!;
 const switcher = () => screen.getByRole('button', { name: /^Project: / });
@@ -81,7 +81,8 @@ describe('sign-in guard and login page', () => {
       'demo.finance',
     );
     await user.click(screen.getByRole('button', { name: /as the selected demo account/ }));
-    await screen.findByRole('heading', { level: 1, name: 'Management dashboard' });
+    // Finance's first department (it reads purchase orders), not the Director's dashboard.
+    await screen.findByRole('heading', { level: 1, name: 'Purchase' });
     expect(fakeAuth.demoLogin).toHaveBeenCalledWith('demo.finance');
     expect(
       screen.getByRole('button', { name: 'Account menu for Demo Finance' }),
@@ -163,6 +164,35 @@ describe('sidebar', () => {
       await screen.findByRole('heading', { name: 'You do not have access to HR and labour' }),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('built-in roles see the departments their permissions open (Phase 3)', async () => {
+    signIn(roleAccess('hr'), 'Asha HR', { role: 'hr', roleName: 'HR' });
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1, name: 'HR and labour' });
+    expect(
+      within(sidebar())
+        .getAllByRole('link')
+        .map((l) => l.textContent),
+    ).toEqual(['HR and labour']);
+  });
+
+  it('Admin sees only the Admin department, never business departments like payroll', async () => {
+    signIn(roleAccess('admin'), 'Ada Admin', { role: 'admin', roleName: 'Admin' });
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1, name: 'Admin' });
+    expect(
+      within(sidebar())
+        .getAllByRole('link')
+        .map((l) => l.textContent),
+    ).toEqual(['Admin']);
+  });
+
+  it('the account menu shows the role name the server sends', async () => {
+    signIn(roleAccess('site'), 'Ravi Site', { role: 'site_lead', roleName: 'Site lead' });
+    const { user } = renderApp('/');
+    await user.click(await screen.findByRole('button', { name: 'Account menu for Ravi Site' }));
+    expect(await screen.findAllByText('Site lead')).not.toHaveLength(0);
   });
 
   it('a user with no departments gets a clear message', async () => {
@@ -386,6 +416,33 @@ describe('review fixes', () => {
     await screen.findByRole('heading', { level: 1, name: 'Accounts and finance' });
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
+  });
+});
+
+describe('projects come from the API', () => {
+  it('the switcher asks the API for the signed-in user’s own projects', async () => {
+    const fetchMock = vi.fn(async (_url: string) =>
+      Response.json([
+        {
+          id: 'p-assigned',
+          code: 'PRJ-101',
+          name: 'Assigned Tower',
+          type: 'contract',
+          status: 'active',
+          city: 'Pune',
+        },
+      ]),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    setProjectsSource(httpProjectsSource);
+    signIn({ departments: ['purchase'] });
+    const { user } = renderApp('/purchase');
+    await screen.findByRole('heading', { level: 1, name: 'Purchase' });
+    await user.click(switcher());
+    const listbox = await screen.findByRole('listbox');
+    expect(await within(listbox).findByRole('option', { name: /PRJ-101/ })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/access/projects', expect.anything());
+    expect(within(listbox).queryByRole('option', { name: /PRJ-001/ })).not.toBeInTheDocument();
   });
 });
 
