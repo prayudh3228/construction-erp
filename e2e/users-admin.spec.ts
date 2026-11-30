@@ -73,7 +73,7 @@ test.describe('user administration against the real API', () => {
     await page.getByRole('button', { name: /as the selected demo account/ }).click();
     await expect(page).toHaveURL('/hr', SLOW);
     await page.goto('/admin/users');
-    await expect(page.getByText('Only Admins can manage users')).toBeVisible();
+    await expect(page.getByText('You do not have access to Users')).toBeVisible();
     const res = await page.request.get('/api/admin/users');
     expect(res.status()).toBe(403);
   });

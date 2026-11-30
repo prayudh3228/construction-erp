@@ -4,13 +4,22 @@ A fresh session should be able to resume from this file alone.
 
 ## Status
 
-- **Current phase:** 2d (Phone sign-in), built on top of 2c, waiting for its pull request. 2c is PR #6 (green, waiting to merge); 2b is merged (PR #5), 2a (PR #4); 1a and 1b (PRs #2, #3).
-- Phase 2c was split again: **2c** user admin (this), **2d** phone sign-in with secure storage.
-- Phase 2 is split: **2a** users, passwords, sessions/timeouts, lockout, sign-in/out, password change (this); **2b** two-factor (TOTP + recovery codes) for Admin/Director/Finance; **2c** user admin (create, deactivate leavers, reset password) and phone sign-in with secure storage.
-- **Next:** Phase 3 (roles and permissions). Do not start it without approval.
-- Phase 1 was split into 1a (web) and 1b (mobile) because it was too big for one PR.
+- **Current phase:** 3 (Roles and permissions), built as one whole phase, waiting for its pull request to be reviewed and merged. 2a to 2d are merged (PRs #4 to #7).
+- From Phase 3 on, each phase is built whole (no 3a/3b splits), on its own branch with one PR.
+- **Next:** Phase 4 (Audit log and settings). Do not start it without approval.
 
 ## Done
+
+### Phase 3: Roles and permissions (30-11-2026)
+
+- Shared (`packages/shared/src/access`): 32 modules under the 13 departments, the six actions, `Grants` helpers, guard-rail rules (`roleRuleProblems`), 9 built-in roles with a default matrix (A57: built from the brief's principles; the detailed Phase 3 matrix was not available). `docs/PERMISSIONS.md` is generated from it and a test fails if it drifts.
+- API: `roles`, `role_permissions`, minimal `projects` and `project_assignments` tables (migration inserts the built-in roles; `users.role_key` is now a foreign key). Role + permissions loaded with the session on every request; global `PermissionGuard` with `@RequirePermission(module, action)` / `@NoPermissionRequired()`, failing closed. `ProjectAccessService` (filters for later phases, 404 for unassigned projects). Endpoints: `/api/access/projects`, `/api/admin/roles` (CRUD), `/api/admin/users/:id/projects`, `/api/admin/users/role-options`; `/auth/me` carries `roleName` and `access`. Two-factor requirement now comes from the role (`requires_mfa`).
+- Permission matrix test (`permissions-matrix.int.test.ts`): every built-in role x every module x every action through probe routes (1,728 direct calls), signed-out calls, every real route called by every role, a hand-written table of what each real route needs, and the database matching the defaults. `access.int.test.ts`: project assignment, roles admin, guard rails, changes applying on the next request.
+- Web: sidebar and first page from the role; project switcher from the API (only assigned projects); Roles screen (`/admin/roles`) with the permission matrix editor, live guard rails, sensitive warning, add (copy from) and delete; Users screen with role options from the API and a Projects dialog; `Session.can()` hides buttons. The Roles screen and Projects dialog were built by a Sonnet sub-agent to a spec and checked here.
+- Mobile: More screen departments and the site picker from the user's access and assignments (API with the token; demo session uses demo projects).
+- Seeds: `0004-demo-projects` (six fake projects, assignments per demo user).
+- Fresh-eyes review (Sonnet): no high-severity issue; 8 medium/low items fixed: a user desk (users:edit without roles:edit) could reset an Admin's password and two-factor and take the account over (now needs the roles permission for access-managing accounts and roles); role edits decided on a stale read (now re-checked under the row lock); a roles editor could widen their own role (now a second admin must); user role changes on a stale read (row lock); deleted role mid-request gave 500; loose user id check; a user's project list showed projects the asker cannot see; project ids checked before the password.
+- Runs: clean-database full run (`pnpm test:clean`) passed: 223 shared, 39 API unit, 72 mobile, 185 web, 134 API integration. E2E (29) passed twice against a local stack (API + `vite preview`, not Docker Compose here).
 
 ### Phase 2d: Phone sign-in (30-11-2026)
 
@@ -96,7 +105,12 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Gotchas
 
-- `/api/admin/*` routes use `@UseGuards(RolesGuard)` + `@RequireRoles('admin')` (provisional, Phase 3 replaces it). Every `/api` answer is `Cache-Control: no-store`.
+- Every non-public route needs `@RequirePermission(module, action)` or `@NoPermissionRequired()` (self-service routes); a route with neither answers 403, and `permissions-matrix.int.test.ts` fails. Add each new guarded route to `EXPECTED_ROUTE_PERMISSIONS` in that test. Project-owned queries use `ProjectAccessService.projectWhere/recordWhere`; single records `assertVisible` (404, never 403). Every `/api` answer is `Cache-Control: no-store`.
+- Changing default role permissions: edit `packages/shared/src/access/default-roles.ts`, run `pnpm --filter @erp/shared permissions:doc`, and add a NEW migration for existing databases (the Phase 3 migration inserted the defaults once).
+- New module: add it to `MODULES` in `packages/shared/src/access/modules.ts` (the matrix test and doc pick it up).
+- Web tests: `signIn(access)` takes `{ all: true }`, `{ departments: [...] }` or `roleAccess('hr')` (real defaults). Projects in tests come from `demoProjectsSource` (set in test-setup); the app uses `httpProjectsSource` (`/api/access/projects`). Roles screen tests use `FakeRoles`.
+- Project ids in URLs are database UUIDs now (not codes); E2E looks them up by code through the API.
+- Local E2E without Docker: build the API, run `node dist/main.js` with the Compose environment against a seeded database, `VITE_DEMO_MODE=true vite build && vite preview --port 8080`, then `PW_CHROMIUM_PATH=... pnpm test:e2e`.
 - Web tests for the Users screen use `FakeUsers` (`src/test/fake-users.ts`), reset in `test-setup.ts`.
 
 - New required setting `AUTH_ENCRYPTION_KEY` (32 bytes, base64); the demo value is in `.env.example`, Compose and CI. Seeds also need `DEMO_TOTP_SECRET`.
@@ -138,6 +152,7 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Decisions log
 
+- 30-11-2026: Phase 3 built whole (owner's rule from now on). Default matrix built from the brief's principles (A57, Q5); one role per user (A58); minimal projects table now (A66); nobody widens their own role (A63).
 - 30-11-2026: Phase 2d: two-factor setup only on the web (A54); phone opens offline from the saved profile, rechecked online (A55).
 - 28-11-2026: Phase 2c split into 2c (user admin) and 2d (phone sign-in). Admin-only user management (A49); admin password for access-granting actions (A52).
 - 28-11-2026: 2b review fixes: password change before two-factor setup (A47); password re-check for two-factor changes (A48). The user asked for lesser tasks (docs, test runs, routine reviews) to go to Sonnet sub-agents.
