@@ -1,7 +1,9 @@
+import { type ProjectSummary } from '@erp/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '@/test/axe';
-import { FAKE_PASSWORD, signIn } from '@/test/fake-auth';
+import { setProjectsSource } from '@/data/projects';
+import { FAKE_PASSWORD, roleAccess, signIn } from '@/test/fake-auth';
 import { TEMP_PASSWORD, fakeUsers } from '@/test/fake-users';
 import { currentUrl, renderApp } from '@/test/render-app';
 
@@ -68,11 +70,128 @@ describe('Users admin screen', () => {
     expect(screen.queryByText('Ravi Kumar')).not.toBeInTheDocument();
   });
 
-  it('shows non-admins that only Admins can manage users, without calling the API', async () => {
-    signIn({ all: true }, 'Site Person', { role: 'site' });
+  it('shows people without users:view a no-access message, without calling the API', async () => {
+    signIn(roleAccess('site'), 'Site Person', { role: 'site' });
     renderApp('/admin/users');
-    expect(await screen.findByText('Only Admins can manage users')).toBeInTheDocument();
+    expect(await screen.findByText('You do not have access to Users')).toBeInTheDocument();
     expect(fakeUsers.list).not.toHaveBeenCalled();
+  });
+
+  it('view-only access lists users but offers no add or row actions', async () => {
+    signIn(roleAccess('director'), 'Director', { role: 'director' });
+    renderApp('/admin/users');
+    await screen.findByText('Meera Iyer');
+    expect(screen.queryByRole('button', { name: 'Add user' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Actions for/ })).not.toBeInTheDocument();
+  });
+
+  it('takes the role list from the API, so an added role appears in the filter and dialogs', async () => {
+    fakeUsers.roleOptionList.push({
+      key: 'auditor',
+      name: 'Auditor',
+      system: false,
+      allProjects: false,
+      requiresMfa: false,
+    });
+    fakeUsers.users = fakeUsers.users.map((u) =>
+      u.username === 'ravi.kumar' ? { ...u, role: 'auditor', roleName: 'Auditor' } : u,
+    );
+    const { user } = await openPage();
+    expect(within(rowOf('Ravi Kumar')).getByText('Auditor')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Filter by role'), 'Auditor');
+    expect(screen.queryByText('Meera Iyer')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Filter by role'), 'All roles');
+
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add user' });
+    expect(within(dialog).getByRole('option', { name: 'Auditor' })).toBeInTheDocument();
+  });
+
+  describe('projects dialog', () => {
+    const RAVI = '22222222-2222-4222-8222-222222222222';
+    const projects: ProjectSummary[] = [
+      {
+        id: 'PRJ-001',
+        code: 'PRJ-001',
+        name: 'Lake View Towers',
+        type: 'contract',
+        status: 'active',
+        city: 'Pune',
+      },
+      {
+        id: 'PRJ-002',
+        code: 'PRJ-002',
+        name: 'Green Meadows',
+        type: 'development',
+        status: 'active',
+        city: 'Nashik',
+      },
+      {
+        id: 'PRJ-003',
+        code: 'PRJ-003',
+        name: 'City Bridge',
+        type: 'contract',
+        status: 'planned',
+        city: 'Mumbai',
+      },
+    ];
+
+    async function openProjects(name = 'Ravi Kumar') {
+      setProjectsSource({ list: async () => projects });
+      const app = await openPage();
+      await pick(app.user, name, 'Projects…');
+      return {
+        ...app,
+        dialog: await screen.findByRole('dialog', { name: `Projects for ${name}` }),
+      };
+    }
+
+    it('loads the assignments, saves with the password and shows a wrong password inline', async () => {
+      fakeUsers.assignments[RAVI] = ['PRJ-001'];
+      const { user, dialog } = await openProjects();
+      const box = (label: RegExp) => within(dialog).findByRole('checkbox', { name: label });
+      expect(await box(/Lake View Towers/)).toBeChecked();
+      expect(await box(/Green Meadows/)).not.toBeChecked();
+      expect(within(dialog).getByText(/Pune/)).toBeInTheDocument();
+
+      // Search narrows the list; "Select all" applies to what is shown.
+      await user.type(within(dialog).getByRole('searchbox', { name: 'Search projects' }), 'nashik');
+      expect(within(dialog).queryByRole('checkbox', { name: /Lake View/ })).not.toBeInTheDocument();
+      await user.click(within(dialog).getByRole('button', { name: 'Select all' }));
+      await user.clear(within(dialog).getByRole('searchbox', { name: 'Search projects' }));
+      expect(await box(/Green Meadows/)).toBeChecked();
+      expect(await box(/City Bridge/)).not.toBeChecked();
+
+      await user.type(within(dialog).getByLabelText(/^Your password/), 'wrong password');
+      await user.click(within(dialog).getByRole('button', { name: 'Save projects' }));
+      expect(await within(dialog).findByText('Your password is not right.')).toBeInTheDocument();
+
+      await user.clear(within(dialog).getByLabelText(/^Your password/));
+      await user.type(within(dialog).getByLabelText(/^Your password/), FAKE_PASSWORD);
+      await user.click(within(dialog).getByRole('button', { name: 'Save projects' }));
+      await waitFor(() =>
+        expect(fakeUsers.setUserProjects).toHaveBeenLastCalledWith(RAVI, {
+          projectIds: ['PRJ-001', 'PRJ-002'],
+          password: FAKE_PASSWORD,
+        }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('explains that a role that sees all projects does not need assignments', async () => {
+      fakeUsers.users = fakeUsers.users.map((u) =>
+        u.username === 'ravi.kumar' ? { ...u, role: 'director', roleName: 'Director' } : u,
+      );
+      const { dialog } = await openProjects();
+      expect(await within(dialog).findByText(/sees every project/)).toBeInTheDocument();
+    });
+
+    it('is not offered on your own row', async () => {
+      const { user } = await openPage();
+      await openMenu(user, 'Test Admin');
+      expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Projects…' })).not.toBeInTheDocument();
+    });
   });
 
   it('add user: validates inline, then shows the temporary password once', async () => {

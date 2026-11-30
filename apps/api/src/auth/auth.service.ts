@@ -7,8 +7,7 @@ import {
   PASSWORD_PROBLEM_MESSAGES,
   type SessionInfo,
   checkPassword,
-  roleKeySchema,
-  roleRequiresMfa,
+  userAccessFor,
 } from '@erp/shared';
 import { isDemoUsername } from '@erp/shared/demo';
 import { apiError } from '../common/api-error';
@@ -19,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { HashGate } from './attempt-limiter';
 import { CLOCK, type Clock } from './clock';
 import { hashPassword, needsRehash, verifyPassword } from './password-hasher';
+import { ROLE_WITH_PERMISSIONS, type ResolvedRole, RoleLoader, resolveRole } from './role-loader';
 import { hashSessionToken, looksLikeSessionToken, newSessionToken } from './session-token';
 
 export interface RequestMeta {
@@ -28,6 +28,8 @@ export interface RequestMeta {
 
 export interface Authenticated {
   user: User;
+  /** The user's role, read fresh for this request: permissions, project visibility, two-factor. */
+  role: ResolvedRole;
   /** `stage` is the EFFECTIVE stage (see authenticate). */
   session: Session;
   /**
@@ -64,6 +66,7 @@ export class AuthService {
     private readonly prisma: PrismaService,
     @Inject(ENV) private readonly env: Env,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly roles: RoleLoader,
   ) {
     this.dummyHash = hashPassword(newSessionToken(), env.PASSWORD_HASH_COST);
   }
@@ -114,7 +117,7 @@ export class AuthService {
     // Checked after the password, so a leaver's account answers exactly like a wrong password.
     if (user.status !== 'ACTIVE') throw this.signInFailed();
 
-    const stage = this.stageAfterPassword(user);
+    const stage = await this.stageAfterPassword(user);
     const passwordHash = needsRehash(user.passwordHash, this.env.PASSWORD_HASH_COST)
       ? await hashPassword(password, this.env.PASSWORD_HASH_COST)
       : undefined;
@@ -139,9 +142,9 @@ export class AuthService {
    * After the right password: users with two-factor on must enter a code; users whose role
    * requires it but who have not set it up must set it up; everyone else is signed in.
    */
-  stageAfterPassword(user: User): Session['stage'] {
+  async stageAfterPassword(user: User): Promise<Session['stage']> {
     if (user.totpEnabledAt) return 'MFA_VERIFY';
-    if (roleRequiresMfa(roleKeySchema.parse(user.roleKey))) return 'MFA_SETUP';
+    if ((await this.roles.load(user.roleKey)).requiresMfa) return 'MFA_SETUP';
     return 'FULL';
   }
 
@@ -275,7 +278,8 @@ export class AuthService {
         ipAddress: meta.ipAddress?.slice(0, 64) ?? null,
       },
     });
-    return { user, session, token, freshFromPassword: stage !== 'FULL' };
+    const role = await this.roles.load(user.roleKey);
+    return { user, role, session, token, freshFromPassword: stage !== 'FULL' };
   }
 
   /**
@@ -287,10 +291,15 @@ export class AuthService {
     const now = this.clock.now();
     const found = await this.prisma.session.findUnique({
       where: { tokenHash: hashSessionToken(token) },
-      include: { user: true },
+      // The role and its permissions come in the same query: read fresh on every request.
+      include: { user: { include: { role: ROLE_WITH_PERMISSIONS } } },
     });
     if (!found || found.revokedAt) throw this.unauthenticated();
-    const { user, ...session } = found;
+    const {
+      user: { role: roleRow, ...user },
+      ...session
+    } = found;
+    const role = resolveRole(roleRow);
 
     if (user.status !== 'ACTIVE') {
       await this.revokeAllSessions(user.id, 'user_deactivated');
@@ -327,12 +336,7 @@ export class AuthService {
     // A role that must use two-factor but has not set it up is never fully signed in, even on a
     // session opened before that rule existed, or before the role changed. (Demo sessions are
     // the deliberate exception, A41.)
-    if (
-      session.stage === 'FULL' &&
-      !session.viaDemo &&
-      !user.totpEnabledAt &&
-      roleRequiresMfa(roleKeySchema.parse(user.roleKey))
-    ) {
+    if (session.stage === 'FULL' && !session.viaDemo && !user.totpEnabledAt && role.requiresMfa) {
       session.stage = 'MFA_SETUP';
     }
 
@@ -343,7 +347,7 @@ export class AuthService {
       });
       session.lastSeenAt = now;
     }
-    return { user, session, freshFromPassword };
+    return { user, role, session, freshFromPassword };
   }
 
   unauthenticated() {
@@ -505,17 +509,19 @@ export class AuthService {
       }));
   }
 
-  toAuthUser(user: User): AuthUser {
+  toAuthUser(user: User, role: ResolvedRole): AuthUser {
     return {
       id: user.id,
       username: user.username,
       displayName: user.displayName,
       email: user.email,
-      role: roleKeySchema.parse(user.roleKey),
+      role: role.key,
+      roleName: role.name,
+      access: userAccessFor(role.grants, role.allProjects),
       mustChangePassword: user.mustChangePassword,
       mfa: {
         enabled: user.totpEnabledAt !== null,
-        required: roleRequiresMfa(roleKeySchema.parse(user.roleKey)),
+        required: role.requiresMfa,
       },
     };
   }

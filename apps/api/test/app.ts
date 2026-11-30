@@ -1,4 +1,4 @@
-import { type INestApplication } from '@nestjs/common';
+import { type INestApplication, type Type } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app.module';
 import { CLOCK, type Clock } from '../src/auth/clock';
@@ -9,9 +9,12 @@ import { type Env, loadEnv } from '../src/config/env';
 /** Boot the real app (same wiring as main.ts) with optional env overrides. */
 export async function createTestApp(
   overrides: Partial<Env> = {},
-  options: { clock?: Clock } = {},
+  options: { clock?: Clock; controllers?: Type[] } = {},
 ): Promise<INestApplication> {
-  let builder = Test.createTestingModule({ imports: [AppModule] })
+  let builder = Test.createTestingModule({
+    imports: [AppModule],
+    controllers: options.controllers ?? [],
+  })
     .overrideProvider(ENV)
     // Low hashing cost keeps tests fast; production enforces at least 17.
     .useValue({

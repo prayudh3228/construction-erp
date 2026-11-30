@@ -3,6 +3,8 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
+import { PermissionGuard } from './permissions';
+import { RoleLoader } from './role-loader';
 import { MfaService } from './mfa.service';
 import { AttemptLimiter } from './attempt-limiter';
 import { CLOCK, type Clock, systemClock } from './clock';
@@ -14,6 +16,7 @@ import { type Env } from '../config/env';
   providers: [
     AuthService,
     MfaService,
+    RoleLoader,
     { provide: CLOCK, useValue: systemClock },
     {
       provide: AttemptLimiter,
@@ -23,7 +26,9 @@ import { type Env } from '../config/env';
     },
     // Global: every route in every module is signed-in-only unless marked @Public().
     { provide: APP_GUARD, useClass: AuthGuard },
+    // Then (global guards run in this order): the role must hold the route's permission.
+    { provide: APP_GUARD, useClass: PermissionGuard },
   ],
-  exports: [AuthService, CLOCK],
+  exports: [AuthService, RoleLoader, CLOCK],
 })
 export class AuthModule {}

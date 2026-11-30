@@ -1,14 +1,20 @@
 import {
   type AuthUser,
   type DepartmentAccess,
+  type Grants,
   type LoginResponse,
+  MODULES,
   type MeResponse,
   type RoleKey,
+  type UserAccess,
+  getSystemRole,
+  isSystemRoleKey,
+  userAccessFor,
 } from '@erp/shared';
 import { DEMO_ACCOUNTS } from '@erp/shared/demo';
 import { vi } from 'vitest';
 import { ApiRequestError } from '@/api/client';
-import { type AuthClient, setAccessResolver, setAuthClient } from '@/app/auth';
+import { type AuthClient, setAuthClient } from '@/app/auth';
 
 export const FAKE_PASSWORD = 'river stone lantern 47';
 /** The one authenticator code the fake API accepts, and its one recovery code. */
@@ -23,6 +29,27 @@ const wrongCode = () =>
     'That code is not right, or has already been used. Codes change every 30 seconds.',
   );
 
+/**
+ * Access for tests: `{ all: true }` = every action on every module (and every project);
+ * a department list = view on the modules of those departments.
+ */
+export function fakeAccess(access: DepartmentAccess | UserAccess): UserAccess {
+  if ('permissions' in access) return access;
+  const grants: Grants = {};
+  for (const m of MODULES) {
+    if (access.all) grants[m.key] = m.actions;
+    else if (access.departments.includes(m.department) && !m.master) grants[m.key] = ['view'];
+  }
+  return userAccessFor(grants, access.all === true);
+}
+
+/** The default access of a built-in role, as the API would report it. */
+export function roleAccess(role: RoleKey): UserAccess {
+  if (!isSystemRoleKey(role)) return userAccessFor({}, false);
+  const r = getSystemRole(role);
+  return userAccessFor(r.grants, r.allProjects);
+}
+
 export function fakeMe(
   user: Partial<AuthUser> = {},
   session: Partial<MeResponse['session']> = {},
@@ -35,6 +62,8 @@ export function fakeMe(
       displayName: 'Test User',
       email: 'test.user@example.com',
       role: 'site',
+      roleName: 'Site',
+      access: fakeAccess({ all: true }),
       mustChangePassword: false,
       mfa: { enabled: false, required: false },
       ...user,
@@ -188,7 +217,13 @@ export class FakeAuth implements AuthClient {
   demoLogin = vi.fn(async (username: string): Promise<LoginResponse> => {
     const account = DEMO_ACCOUNTS.find((a) => a.username === username);
     if (!account) throw failed();
-    this.current = fakeMe({ username, displayName: account.displayName, role: account.role });
+    this.current = fakeMe({
+      username,
+      displayName: account.displayName,
+      role: account.role,
+      roleName: getSystemRole(account.role).name,
+      access: roleAccess(account.role),
+    });
     return this.current;
   });
 
@@ -221,16 +256,17 @@ export let fakeAuth = new FakeAuth();
 export function resetFakeAuth(): void {
   fakeAuth = new FakeAuth();
   setAuthClient(fakeAuth);
-  setAccessResolver(() => ({ all: true }));
 }
 
-/** Start the test signed in. `access` limits the visible departments (provisional until Phase 3). */
+/**
+ * Start the test signed in. `access`: `{ all: true }` (everything), a department list (view on
+ * those departments), or an exact UserAccess (e.g. `roleAccess('hr')`).
+ */
 export function signIn(
-  access: DepartmentAccess = { all: true },
+  access: DepartmentAccess | UserAccess = { all: true },
   name = 'Test User',
   extra: Partial<AuthUser> & { role?: RoleKey } = {},
 ): MeResponse {
-  fakeAuth.current = fakeMe({ displayName: name, ...extra });
-  setAccessResolver(() => access);
+  fakeAuth.current = fakeMe({ displayName: name, access: fakeAccess(access), ...extra });
   return fakeAuth.current;
 }

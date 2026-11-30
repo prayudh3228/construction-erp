@@ -1,10 +1,31 @@
 import AxeBuilder from '@axe-core/playwright';
-import { type Page, expect, test } from '@playwright/test';
+import { type APIRequestContext, type Page, expect, test } from '@playwright/test';
 
 /** Set E2E_SCREENSHOT_DIR (e.g. docs/screenshots) to save the key screens for the PR. */
 const shotDir = process.env.E2E_SCREENSHOT_DIR;
 async function shot(page: Page, name: string, fullPage = false) {
   if (shotDir) await page.screenshot({ path: `${shotDir}/${name}.png`, fullPage });
+}
+
+/** Project URLs carry the project's id (a UUID from the database); look it up by its code. */
+async function projectId(
+  request: APIRequestContext,
+  code: string,
+  signIn = false,
+): Promise<string> {
+  if (signIn) {
+    await request.post('/api/auth/demo-login', {
+      headers: { 'x-erp-client': 'web' },
+      data: { username: 'demo.director' },
+    });
+  }
+  const projects = (await (await request.get('/api/access/projects')).json()) as {
+    id: string;
+    code: string;
+  }[];
+  const found = projects.find((p) => p.code === code);
+  if (!found) throw new Error(`No demo project ${code}`);
+  return found.id;
 }
 
 async function demoSignIn(page: Page, path = '/') {
@@ -57,11 +78,15 @@ test.describe('login', () => {
 
   test('a signed-out deep link goes to login and comes back after demo sign-in', async ({
     page,
+    playwright,
   }) => {
-    await page.goto('/purchase?project=PRJ-003');
+    const api = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL });
+    const id = await projectId(api, 'PRJ-003', true);
+    await api.dispose();
+    await page.goto(`/purchase?project=${id}`);
     await expect(page).toHaveURL(/\/login\?redirect=/);
     await page.getByRole('button', { name: 'Continue as demo user' }).click();
-    await expect(page).toHaveURL('/purchase?project=PRJ-003');
+    await expect(page).toHaveURL(`/purchase?project=${id}`);
     await expect(
       page.getByRole('heading', { level: 2, name: 'District Hospital Annexe' }),
     ).toBeVisible();
@@ -89,7 +114,8 @@ test.describe('shell', () => {
     await page.getByRole('button', { name: /^Project: / }).click();
     await page.getByPlaceholder(/Search by code/).fill('greenfield');
     await page.getByRole('option', { name: /PRJ-002/ }).click();
-    await expect(page).toHaveURL('/finance?project=PRJ-002');
+    const id = await projectId(page.request, 'PRJ-002');
+    await expect(page).toHaveURL(`/finance?project=${id}`);
     await page.reload();
     await expect(
       page.getByRole('heading', { level: 2, name: 'Greenfield Homes, Phase 1' }),
@@ -99,7 +125,7 @@ test.describe('shell', () => {
       .getByRole('navigation', { name: 'Departments' })
       .getByRole('link', { name: 'Sales' })
       .click();
-    await expect(page).toHaveURL('/sales?project=PRJ-002');
+    await expect(page).toHaveURL(`/sales?project=${id}`);
     await shot(page, 'phase-01-project-view');
   });
 
@@ -187,7 +213,10 @@ test.describe('tablet', () => {
   });
 
   test('Sales explains why a contract project has nothing to show', async ({ page }) => {
-    await demoSignIn(page, '/sales?project=PRJ-001');
+    await demoSignIn(page, '/sales');
+    await expect(page.getByRole('heading', { level: 1, name: 'Sales' })).toBeVisible();
+    const id = await projectId(page.request, 'PRJ-001');
+    await page.goto(`/sales?project=${id}`);
     await expect(
       page.getByRole('heading', { name: 'Sales covers development projects only' }),
     ).toBeVisible();

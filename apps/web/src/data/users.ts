@@ -1,10 +1,15 @@
 import {
   type AdminUser,
   type CreateUserRequest,
+  type RoleOption,
+  type SetUserProjectsRequest,
   type TemporaryPasswordResponse,
   type UpdateUserRequest,
+  type UserProjectsResponse,
   adminUserSchema,
+  roleOptionSchema,
   temporaryPasswordResponseSchema,
+  userProjectsResponseSchema,
 } from '@erp/shared';
 import { z } from 'zod';
 import { apiFetch } from '@/api/client';
@@ -21,6 +26,11 @@ export interface UsersClient {
   resetPassword(id: string, password: string): Promise<TemporaryPasswordResponse>;
   resetTwoFactor(id: string, password: string): Promise<AdminUser>;
   unlock(id: string): Promise<AdminUser>;
+  /** Roles a user can be given (any role, including ones added on the Roles screen). */
+  roleOptions(): Promise<RoleOption[]>;
+  userProjects(id: string): Promise<UserProjectsResponse>;
+  /** `password` is the signed-in admin's own password. */
+  setUserProjects(id: string, input: SetUserProjectsRequest): Promise<UserProjectsResponse>;
 }
 
 const base = '/admin/users';
@@ -52,6 +62,14 @@ export const httpUsersClient: UsersClient = {
       schema: adminUserSchema,
     }),
   unlock: (id) => apiFetch(`${base}/${id}/unlock`, { method: 'POST', schema: adminUserSchema }),
+  roleOptions: () => apiFetch(`${base}/role-options`, { schema: z.array(roleOptionSchema) }),
+  userProjects: (id) => apiFetch(`${base}/${id}/projects`, { schema: userProjectsResponseSchema }),
+  setUserProjects: (id, input) =>
+    apiFetch(`${base}/${id}/projects`, {
+      method: 'PUT',
+      body: input,
+      schema: userProjectsResponseSchema,
+    }),
 };
 
 let client: UsersClient = httpUsersClient;
@@ -61,3 +79,5 @@ export function setUsersClient(next: UsersClient): void {
 }
 
 export const usersQueryKey = ['admin', 'users'] as const;
+export const roleOptionsQueryKey = ['admin', 'users', 'role-options'] as const;
+export const userProjectsQueryKey = (id: string) => ['admin', 'users', id, 'projects'] as const;

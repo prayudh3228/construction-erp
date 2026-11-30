@@ -1,4 +1,12 @@
-import { type AdminUser, type CreateUserRequest, type UpdateUserRequest } from '@erp/shared';
+import {
+  type AdminUser,
+  type CreateUserRequest,
+  type RoleOption,
+  type SetUserProjectsRequest,
+  type UpdateUserRequest,
+  type UserProjectsResponse,
+  SYSTEM_ROLES,
+} from '@erp/shared';
 import { vi } from 'vitest';
 import { ApiRequestError } from '@/api/client';
 import { type UsersClient, setUsersClient } from '@/data/users';
@@ -23,8 +31,22 @@ function user(partial: Partial<AdminUser> & Pick<AdminUser, 'id' | 'username'>):
     createdAt: at,
     deactivatedAt: null,
     ...partial,
+    roleName: partial.roleName ?? roleNameOf(partial.role ?? 'site'),
   };
 }
+
+/** The built-in roles as the role-options endpoint lists them. */
+export function systemRoleOptions(): RoleOption[] {
+  return SYSTEM_ROLES.map((r) => ({
+    key: r.key,
+    name: r.name,
+    system: true,
+    allProjects: r.allProjects,
+    requiresMfa: r.requiresMfa,
+  }));
+}
+
+const roleNameOf = (key: string) => SYSTEM_ROLES.find((r) => r.key === key)?.name ?? key;
 
 export function seedUsers(): AdminUser[] {
   return [
@@ -71,6 +93,14 @@ const err = (status: number, code: string, message: string) =>
 /** In-memory user administration that mirrors the API's rules. */
 export class FakeUsers implements UsersClient {
   users = seedUsers();
+  /** Tests push extra roles here (the Roles screen's fake does so when a role is added). */
+  roleOptionList: RoleOption[] = systemRoleOptions();
+  /** user id -> assigned project ids */
+  assignments: Record<string, string[]> = {};
+
+  private roleName(key: string): string {
+    return this.roleOptionList.find((r) => r.key === key)?.name ?? roleNameOf(key);
+  }
 
   private find(id: string): AdminUser {
     const u = this.users.find((x) => x.id === id);
@@ -109,6 +139,7 @@ export class FakeUsers implements UsersClient {
       displayName: input.displayName,
       email: input.email ?? null,
       role: input.role,
+      roleName: this.roleName(input.role),
       mustChangePassword: true,
     });
     this.users = [...this.users, created];
@@ -121,7 +152,7 @@ export class FakeUsers implements UsersClient {
       this.checkPassword(input.password ?? '');
     }
     const { password: _password, ...change } = input;
-    return this.put(id, change);
+    return this.put(id, change.role ? { ...change, roleName: this.roleName(change.role) } : change);
   });
 
   deactivate = vi.fn(async (id: string) => {
@@ -152,6 +183,26 @@ export class FakeUsers implements UsersClient {
   });
 
   unlock = vi.fn(async (id: string) => this.put(id, { locked: false }));
+
+  roleOptions = vi.fn(async () => this.roleOptionList);
+
+  private projectsOf(id: string): UserProjectsResponse {
+    const role = this.roleOptionList.find((r) => r.key === this.find(id).role);
+    return {
+      userId: id,
+      allProjects: role?.allProjects ?? false,
+      projectIds: this.assignments[id] ?? [],
+    };
+  }
+
+  userProjects = vi.fn(async (id: string) => this.projectsOf(id));
+
+  setUserProjects = vi.fn(async (id: string, input: SetUserProjectsRequest) => {
+    this.notSelf(id);
+    this.checkPassword(input.password);
+    this.assignments[id] = input.projectIds;
+    return this.projectsOf(id);
+  });
 }
 
 export let fakeUsers = new FakeUsers();

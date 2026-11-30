@@ -10,6 +10,7 @@ import LoginScreen from '@/app/login';
 import TwoFactorScreen from '@/app/two-factor';
 import TwoFactorSetupScreen from '@/app/two-factor-setup';
 import { setAuthClient } from '@/data/auth';
+import { sessionProjectsSource, setProjectsSource } from '@/data/projects';
 import { STORAGE_KEYS, createMemoryStorage, setSecureStorage } from '@/lib/secure-storage';
 import { sessionStore, sessionToken, setRecheckIntervalForTests } from '@/state/session';
 import { FAKE_CODE, FAKE_PASSWORD, FAKE_RECOVERY, createFakeAuth, meFor } from '@/test/fake-auth';
@@ -295,5 +296,51 @@ describe('step screens', () => {
     savedSignIn('zz.site');
     await renderApp('/two-factor');
     await waitFor(() => expect(screen).toHavePathname('/'));
+  });
+});
+
+describe('what the role may see (Phase 3)', () => {
+  it('More lists only the departments of the role, offline too (from the saved profile)', async () => {
+    await renderApp('/more');
+    await signIn('zz.site');
+    expect(await screen.findByText('Execution (site)')).toBeOnTheScreen();
+    expect(screen.getByText('Site')).toBeOnTheScreen(); // role name from the server
+    expect(screen.getByText('Accounts and finance')).toBeOnTheScreen(); // site vouchers
+    expect(screen.queryByText('Sales')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Admin')).not.toBeOnTheScreen();
+    expect(screen.queryByText('Management dashboard')).not.toBeOnTheScreen();
+  });
+
+  it('a real sign-in asks the API for the user’s own sites, with its token', async () => {
+    const calls: { url: string; auth: string | undefined }[] = [];
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, auth: (init?.headers as Record<string, string>)?.Authorization });
+      return new Response(
+        JSON.stringify([
+          {
+            id: 'p-1',
+            code: 'PRJ-001',
+            name: 'Assigned Site',
+            type: 'contract',
+            status: 'active',
+            city: 'Pune',
+          },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+    try {
+      setProjectsSource(sessionProjectsSource);
+      await renderApp('/');
+      await signIn('zz.site');
+      await fireEvent.press(await screen.findByRole('button', { name: 'Choose site' }));
+      expect(await screen.findByText(/Assigned Site/)).toBeOnTheScreen();
+      expect(calls.at(-1)?.url).toMatch(/\/access\/projects$/);
+      expect(calls.at(-1)?.auth).toBe(`Bearer ${sessionToken()}`);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

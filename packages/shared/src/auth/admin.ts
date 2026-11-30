@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { PASSWORD_MAX_LENGTH } from './password-policy.js';
-import { roleKeySchema } from './roles.js';
+import { roleKeySchema } from '../access/roles-api.js';
 
 /**
- * User administration (Phase 2c). PROVISIONAL access: only the Admin role, until Phase 3 brings
- * the full permission model. Every rule is enforced by the API.
+ * User administration (Phase 2c). Since Phase 3 it needs the `users` permission (view, create,
+ * edit) rather than the Admin role. Every rule is enforced by the API.
  */
 
 /** Lower-case letters, digits, dot, dash, underscore; 3 to 50 characters; starts with a letter or digit. */
@@ -29,6 +29,7 @@ export const adminUserSchema = z.object({
   displayName: z.string(),
   email: z.string().nullable(),
   role: roleKeySchema,
+  roleName: z.string(),
   status: z.enum(['active', 'deactivated']),
   mfaEnabled: z.boolean(),
   mustChangePassword: z.boolean(),

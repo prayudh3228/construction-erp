@@ -23,7 +23,8 @@
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "permissions:doc": "tsc -p tsconfig.build.json && node scripts/write-permissions-doc.mjs"
   },
   "dependencies": {
     "zod": "4.6.7"

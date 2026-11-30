@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PASSWORD_MAX_LENGTH } from './password-policy.js';
-import { roleKeySchema } from './roles.js';
+import { userAccessSchema } from '../access/grants.js';
+import { roleKeySchema } from '../access/roles-api.js';
 
 /** Header every state-changing request must send (CSRF defence for cookie sessions). */
 export const CLIENT_HEADER = 'x-erp-client';
@@ -32,6 +33,10 @@ export const authUserSchema = z.object({
   displayName: z.string(),
   email: z.string().nullable(),
   role: roleKeySchema,
+  /** Display name of the role (roles can be added and renamed by an Admin). */
+  roleName: z.string(),
+  /** What the user may do and see. The API enforces it on every request. */
+  access: userAccessSchema,
   mustChangePassword: z.boolean(),
   mfa: z.object({
     /** Two-factor sign-in is switched on for this user. */

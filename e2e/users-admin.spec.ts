@@ -8,7 +8,8 @@ async function demoAdminPage(browser: Browser) {
   await page.goto('/login');
   await page.getByRole('combobox', { name: 'Other demo account' }).selectOption('demo.admin');
   await page.getByRole('button', { name: /as the selected demo account/ }).click();
-  await expect(page).toHaveURL('/dashboard', SLOW);
+  // Admin's only department since Phase 3.
+  await expect(page).toHaveURL('/admin', SLOW);
   return { context, page };
 }
 
@@ -70,9 +71,9 @@ test.describe('user administration against the real API', () => {
     await page.goto('/login');
     await page.getByRole('combobox', { name: 'Other demo account' }).selectOption('demo.hr');
     await page.getByRole('button', { name: /as the selected demo account/ }).click();
-    await expect(page).toHaveURL('/dashboard', SLOW);
+    await expect(page).toHaveURL('/hr', SLOW);
     await page.goto('/admin/users');
-    await expect(page.getByText('Only Admins can manage users')).toBeVisible();
+    await expect(page.getByText('You do not have access to Users')).toBeVisible();
     const res = await page.request.get('/api/admin/users');
     expect(res.status()).toBe(403);
   });

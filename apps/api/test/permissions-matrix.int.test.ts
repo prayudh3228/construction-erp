@@ -1,0 +1,268 @@
+import { Controller, Get, type INestApplication, RequestMethod, type Type } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ModulesContainer } from '@nestjs/core';
+import {
+  ACTIONS,
+  type Action,
+  MODULES,
+  type ModuleKey,
+  SYSTEM_ROLES,
+  type SystemRoleKey,
+  hasGrant,
+  normalizeGrants,
+  pairsToGrants,
+} from '@erp/shared';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AuthService } from '../src/auth/auth.service';
+import { IS_PUBLIC } from '../src/auth/decorators';
+import { hashPassword } from '../src/auth/password-hasher';
+import {
+  NO_PERMISSION_REQUIRED,
+  REQUIRED_PERMISSION,
+  RequirePermission,
+  type RequiredPermission,
+} from '../src/auth/permissions';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { createTestApp } from './app';
+
+/**
+ * THE PERMISSION MATRIX TEST (brief, section 2): every role x every module x every action, as
+ * direct API calls, plus every real route called by every role. The expected answers come from
+ * the default matrix in packages/shared/src/access/default-roles.ts (= docs/PERMISSIONS.md).
+ */
+
+const PREFIX = 'zz.matrix.';
+const ZERO_ID = '00000000-0000-0000-0000-000000000000';
+
+/** One GET route per module and action, each guarded by exactly that permission. */
+function buildProbeController(): Type {
+  class PermissionProbeController {}
+  const proto = PermissionProbeController.prototype as unknown as Record<string, unknown>;
+  for (const m of MODULES) {
+    for (const a of ACTIONS) {
+      const name = `${m.key}__${a}`;
+      proto[name] = function probe() {
+        return { ok: true };
+      };
+      const descriptor = Object.getOwnPropertyDescriptor(proto, name)!;
+      Get(`${m.key}/${a}`)(proto, name, descriptor);
+      RequirePermission(m.key, a)(proto, name, descriptor);
+    }
+  }
+  Controller('test-permission-probe')(PermissionProbeController);
+  return PermissionProbeController;
+}
+
+let app: INestApplication;
+let prisma: PrismaService;
+const tokens = new Map<SystemRoleKey, string>();
+const http = () => request(app.getHttpServer());
+
+async function tokenFor(role: string, seq: string): Promise<string> {
+  const user = await prisma.user.create({
+    data: {
+      username: `${PREFIX}${seq}`,
+      displayName: `Matrix ${seq}`,
+      passwordHash: await hashPassword('river stone lantern 47', 12),
+      roleKey: role,
+      // Two-factor "on" so roles that require it are fully signed in.
+      totpEnabledAt: new Date(),
+    },
+  });
+  const opened = await app.get(AuthService).openSession(user, 'mobile', {});
+  return opened.token;
+}
+
+beforeAll(async () => {
+  app = await createTestApp({}, { controllers: [buildProbeController()] });
+  prisma = app.get(PrismaService);
+  await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
+  for (const r of SYSTEM_ROLES) tokens.set(r.key, await tokenFor(r.key, r.key));
+});
+
+afterAll(async () => {
+  await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
+  await app.close();
+});
+
+describe('the database holds the default matrix', () => {
+  it('every built-in role exists with exactly the default permissions and flags', async () => {
+    const rows = await prisma.role.findMany({
+      where: { system: true },
+      include: { permissions: true },
+    });
+    expect(rows.map((r) => r.key).sort()).toEqual(SYSTEM_ROLES.map((r) => r.key).sort());
+    for (const def of SYSTEM_ROLES) {
+      const row = rows.find((r) => r.key === def.key)!;
+      expect(pairsToGrants(row.permissions), def.key).toEqual(normalizeGrants(def.grants));
+      expect(row.allProjects, def.key).toBe(def.allProjects);
+      expect(row.requiresMfa, def.key).toBe(def.requiresMfa);
+    }
+  });
+});
+
+describe('every role x every module x every action (direct API calls)', () => {
+  for (const role of SYSTEM_ROLES) {
+    it(`${role.name}: allowed exactly where the matrix says`, async () => {
+      const token = tokens.get(role.key)!;
+      const mismatches: string[] = [];
+      for (const m of MODULES) {
+        const results = await Promise.all(
+          ACTIONS.map(async (a) => {
+            const res = await http()
+              .get(`/api/test-permission-probe/${m.key}/${a}`)
+              .set('Authorization', `Bearer ${token}`);
+            return { a, res };
+          }),
+        );
+        for (const { a, res } of results) {
+          const allowed = hasGrant(role.grants, m.key, a);
+          const ok = allowed
+            ? res.status === 200
+            : res.status === 403 && res.body.code === 'FORBIDDEN';
+          if (!ok)
+            mismatches.push(`${m.key}:${a} expected ${allowed ? 200 : 403}, got ${res.status}`);
+        }
+      }
+      expect(mismatches).toEqual([]);
+    });
+  }
+
+  it('signed-out callers get 401 on every probe, never data', async () => {
+    const res = await Promise.all(
+      MODULES.map((m) => http().get(`/api/test-permission-probe/${m.key}/view`)),
+    );
+    expect(res.map((r) => r.status)).toEqual(MODULES.map(() => 401));
+  });
+});
+
+/** Every route of the real app, with the access it declares. */
+interface RouteInfo {
+  controller: string;
+  handler: string;
+  method: string;
+  path: string;
+  isPublic: boolean;
+  noPermission: boolean;
+  permission?: RequiredPermission;
+}
+
+function realRoutes(): RouteInfo[] {
+  const routes: RouteInfo[] = [];
+  const wrappers = [...app.get(ModulesContainer).values()].flatMap((m) => [
+    ...m.controllers.values(),
+  ]);
+  for (const wrapper of wrappers) {
+    const metatype = wrapper.metatype as Type | undefined;
+    if (!metatype || metatype.name === 'PermissionProbeController') continue;
+    const base = String(Reflect.getMetadata(PATH_METADATA, metatype) ?? '');
+    const proto = metatype.prototype as Record<string, unknown>;
+    for (const name of Object.getOwnPropertyNames(proto)) {
+      const handler = proto[name];
+      if (name === 'constructor' || typeof handler !== 'function') continue;
+      const path = Reflect.getMetadata(PATH_METADATA, handler) as string | undefined;
+      if (path === undefined) continue;
+      const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, handler) as number];
+      const meta = (key: string) =>
+        Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, metatype);
+      routes.push({
+        controller: metatype.name,
+        handler: name,
+        method: method ?? 'GET',
+        path: `/api/${[base, path].filter((p) => p && p !== '/').join('/')}`,
+        isPublic: meta(IS_PUBLIC) === true,
+        noPermission: meta(NO_PERMISSION_REQUIRED) === true,
+        permission: meta(REQUIRED_PERMISSION) as RequiredPermission | undefined,
+      });
+    }
+  }
+  return routes;
+}
+
+/**
+ * What each guarded route needs, written out by hand: changing a route's permission (or adding a
+ * route) fails this test until the table here is updated too, so it gets a second look in review.
+ */
+const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
+  'GET /api/admin/users/role-options': 'users:view',
+  'GET /api/admin/users/:id/projects': 'users:view',
+  'PUT /api/admin/users/:id/projects': 'users:edit',
+  'GET /api/admin/users': 'users:view',
+  'POST /api/admin/users': 'users:create',
+  'PATCH /api/admin/users/:id': 'users:edit',
+  'POST /api/admin/users/:id/deactivate': 'users:edit',
+  'POST /api/admin/users/:id/reactivate': 'users:edit',
+  'POST /api/admin/users/:id/reset-password': 'users:edit',
+  'POST /api/admin/users/:id/reset-two-factor': 'users:edit',
+  'POST /api/admin/users/:id/unlock': 'users:edit',
+  'GET /api/admin/roles': 'roles:view',
+  'GET /api/admin/roles/:key': 'roles:view',
+  'POST /api/admin/roles': 'roles:create',
+  'PATCH /api/admin/roles/:key': 'roles:edit',
+  'DELETE /api/admin/roles/:key': 'roles:delete',
+};
+
+describe('every real route', () => {
+  it('needs exactly the permission written down for it', () => {
+    const actual = Object.fromEntries(
+      realRoutes()
+        .filter((r) => r.permission)
+        .map((r) => [`${r.method} ${r.path}`, `${r.permission!.module}:${r.permission!.action}`]),
+    );
+    expect(actual).toEqual(EXPECTED_ROUTE_PERMISSIONS);
+  });
+
+  it('declares its access: public, about yourself, or a module permission', () => {
+    const routes = realRoutes();
+    expect(routes.length).toBeGreaterThan(20);
+    const undeclared = routes
+      .filter((r) => !r.isPublic && !r.noPermission && !r.permission)
+      .map((r) => `${r.controller}.${r.handler}`);
+    expect(undeclared).toEqual([]);
+    // Only sign-in and health checks are public.
+    expect(
+      routes
+        .filter((r) => r.isPublic)
+        .map((r) => r.controller)
+        .sort(),
+    ).toEqual(expect.arrayContaining(['AuthController', 'HealthController']));
+    for (const r of routes.filter((x) => x.isPublic)) {
+      expect(['AuthController', 'HealthController'], `${r.controller}.${r.handler}`).toContain(
+        r.controller,
+      );
+    }
+    // Admin routes always need a permission.
+    for (const r of routes.filter((x) => x.path.startsWith('/api/admin/'))) {
+      expect(r.permission, `${r.method} ${r.path}`).toBeDefined();
+    }
+  });
+
+  it('answers 403 FORBIDDEN to every role without the permission, and never 403 to a role with it', async () => {
+    const guarded = realRoutes().filter((r) => r.permission);
+    const mismatches: string[] = [];
+    for (const route of guarded) {
+      const path = route.path.replace(':id', ZERO_ID).replace(':key', 'zz_no_such_role');
+      for (const role of SYSTEM_ROLES) {
+        const token = tokens.get(role.key)!;
+        const req = http()
+          [route.method.toLowerCase() as 'get' | 'post' | 'patch' | 'put' | 'delete'](path)
+          .set('Authorization', `Bearer ${token}`)
+          .set('x-erp-client', 'mobile');
+        // An empty body: allowed roles get a validation error or "not found", never a change.
+        const res = route.method === 'GET' ? await req : await req.send({});
+        const allowed = hasGrant(
+          role.grants,
+          route.permission!.module as ModuleKey,
+          route.permission!.action as Action,
+        );
+        const ok = allowed
+          ? res.status !== 403
+          : res.status === 403 && res.body.code === 'FORBIDDEN';
+        if (!ok) mismatches.push(`${role.key} ${route.method} ${path} -> ${res.status}`);
+        if (allowed) expect(res.status, `${role.key} ${route.method} ${path}`).toBeLessThan(500);
+      }
+    }
+    expect(mismatches).toEqual([]);
+  });
+});

@@ -15,6 +15,7 @@ import { AccountSecurityPage } from '@/pages/AccountSecurityPage';
 import { ChangePasswordPage } from '@/pages/ChangePasswordPage';
 import { LoginPage } from '@/pages/LoginPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { RolesAdminPage } from '@/pages/RolesAdminPage';
 import { UsersAdminPage } from '@/pages/UsersAdminPage';
 import { StatusPage } from '@/pages/StatusPage';
 import { TwoFactorSetupPage } from '@/pages/TwoFactorSetupPage';
@@ -190,6 +191,12 @@ const usersAdminRoute = createRoute({
   component: UsersAdminPage,
 });
 
+const rolesAdminRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'admin/roles',
+  component: RolesAdminPage,
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -208,6 +215,7 @@ export const routeTree = rootRoute.addChildren([
     designSystemRoute,
     accountSecurityRoute,
     usersAdminRoute,
+    rolesAdminRoute,
     departmentRoute,
   ]),
 ]);

@@ -3,7 +3,7 @@ import {
   type LoginResponse,
   type MeResponse,
   type MfaVerifyRequest,
-  ROLE_LABELS,
+  departmentAccessFor,
   meResponseSchema,
 } from '@erp/shared';
 import { DEMO_USER } from '@erp/shared/demo';
@@ -53,13 +53,13 @@ export function startDemoSession(): Session {
 }
 
 /**
- * PROVISIONAL: every signed-in user sees every department until Phase 3 returns the user's real
- * access from the API (same rule as the web app).
+ * Departments come from the role's permissions the server reported (also in the saved profile,
+ * so they show offline). Only what screens SHOW: the API checks every request itself.
  */
 function toSession(me: MeResponse, unverified = false): Session {
   return {
-    user: { name: me.user.displayName, roleLabel: ROLE_LABELS[me.user.role] },
-    access: { all: true },
+    user: { name: me.user.displayName, roleLabel: me.user.roleName },
+    access: departmentAccessFor(me.user.access),
     demo: false,
     me,
     ...(unverified ? { unverified: true } : {}),

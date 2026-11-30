@@ -1,14 +1,20 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  ACCESS_ERROR_CODES,
   ADMIN_ERROR_CODES,
   type AdminUser,
   type CreateUserRequest,
+  type SetUserProjectsRequest,
   type TemporaryPasswordResponse,
   type UpdateUserRequest,
+  type UserProjectsResponse,
   checkPassword,
-  roleKeySchema,
+  grantsAccessAdmin,
+  hasGrant,
+  pairsToGrants,
 } from '@erp/shared';
 import { randomInt } from 'node:crypto';
+import { ProjectAccessService } from '../access/project-access.service';
 import { type Authenticated, AuthService } from '../auth/auth.service';
 import { CLOCK, type Clock } from '../auth/clock';
 import { hashPassword } from '../auth/password-hasher';
@@ -44,18 +50,20 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
+    private readonly projectAccess: ProjectAccessService,
     @Inject(ENV) private readonly env: Env,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
-  toAdminUser(user: User): AdminUser {
+  toAdminUser(user: User, roleName: string): AdminUser {
     const now = this.clock.now();
     return {
       id: user.id,
       username: user.username,
       displayName: user.displayName,
       email: user.email,
-      role: roleKeySchema.parse(user.roleKey),
+      role: user.roleKey,
+      roleName,
       status: user.status === 'ACTIVE' ? 'active' : 'deactivated',
       mfaEnabled: user.totpEnabledAt !== null,
       mustChangePassword: user.mustChangePassword,
@@ -69,12 +77,34 @@ export class UsersService {
   async list(): Promise<AdminUser[]> {
     const users = await this.prisma.user.findMany({
       orderBy: [{ status: 'asc' }, { displayName: 'asc' }],
+      include: { role: { select: { name: true } } },
     });
-    return users.map((u) => this.toAdminUser(u));
+    return users.map((u) => this.toAdminUser(u, u.role.name));
+  }
+
+  /** The user as the admin screen shows it, with their role's current name. */
+  private async present(user: User): Promise<AdminUser> {
+    const role = await this.prisma.role.findUnique({
+      where: { key: user.roleKey },
+      select: { name: true },
+    });
+    return this.toAdminUser(user, role?.name ?? user.roleKey);
+  }
+
+  /** A role named in a request must exist (roles can be added and deleted since Phase 3). */
+  private async assertRoleExists(key: string): Promise<void> {
+    const found = await this.prisma.role.findUnique({ where: { key }, select: { key: true } });
+    if (!found) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ACCESS_ERROR_CODES.roleNotFound,
+        'There is no such role.',
+      );
+    }
   }
 
   private async find(id: string): Promise<User> {
-    const user = /^[0-9a-f-]{36}$/i.test(id)
+    const user = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
       ? await this.prisma.user.findUnique({ where: { id } })
       : null;
     if (!user) {
@@ -85,6 +115,26 @@ export class UsersService {
       );
     }
     return user;
+  }
+
+  /**
+   * Accounts whose role can manage users or roles, and giving such a role, are for people who can
+   * manage roles themselves. Otherwise a "user desk" role could reset an Admin's password and
+   * two-factor and sign in as that Admin.
+   */
+  private async assertMayHandleRole(actor: Authenticated, roleKey: string): Promise<void> {
+    if (hasGrant(actor.role.grants, 'roles', 'edit')) return;
+    const perms = await this.prisma.rolePermission.findMany({
+      where: { roleKey },
+      select: { module: true, action: true },
+    });
+    if (grantsAccessAdmin(pairsToGrants(perms))) {
+      throw apiError(
+        HttpStatus.FORBIDDEN,
+        ACCESS_ERROR_CODES.forbidden,
+        'Only someone who can manage roles may change accounts that manage access.',
+      );
+    }
   }
 
   private notOnYourself(actor: Authenticated, target: User, what: string): void {
@@ -122,6 +172,14 @@ export class UsersService {
 
   /** Unique username/email clashes come back from the database as readable errors. */
   private translateUnique(error: unknown): never {
+    // The role was deleted between the check and the write (foreign key).
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ACCESS_ERROR_CODES.roleNotFound,
+        'There is no such role.',
+      );
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const target = JSON.stringify(error.meta ?? {});
       if (target.includes('email')) {
@@ -141,6 +199,8 @@ export class UsersService {
   }
 
   async create(actor: Authenticated, input: CreateUserRequest): Promise<TemporaryPasswordResponse> {
+    await this.assertRoleExists(input.role);
+    await this.assertMayHandleRole(actor, input.role);
     await this.auth.confirmPassword(actor, input.password);
     const temporaryPassword = newTemporaryPassword(input.username);
     try {
@@ -154,7 +214,7 @@ export class UsersService {
           mustChangePassword: true,
         },
       });
-      return { user: this.toAdminUser(user), temporaryPassword };
+      return { user: await this.present(user), temporaryPassword };
     } catch (e) {
       this.translateUnique(e);
     }
@@ -165,12 +225,25 @@ export class UsersService {
     const roleChange = input.role !== undefined && input.role !== target.roleKey;
     if (roleChange) {
       this.notOnYourself(actor, target, 'change the role of');
+      await this.assertRoleExists(input.role as string);
+      await this.assertMayHandleRole(actor, target.roleKey);
+      await this.assertMayHandleRole(actor, input.role as string);
       // A new role changes what the person may do: the admin confirms with their password.
       await this.auth.confirmPassword(actor, input.password);
     }
     try {
       const user = await this.prisma.$transaction(async (tx) => {
-        if (roleChange) await this.assertNotLastAdmin(tx, target.id, 'change the role of');
+        // Decide on the row as it is now (locked), not as it was read before the password check.
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${target.id}::uuid FOR UPDATE`;
+        const now = await tx.user.findUniqueOrThrow({ where: { id: target.id } });
+        if (input.role !== undefined && input.role !== now.roleKey) {
+          if (!roleChange) {
+            this.notOnYourself(actor, now, 'change the role of');
+            await this.auth.confirmPassword(actor, input.password);
+          }
+          await this.assertMayHandleRole(actor, now.roleKey);
+          await this.assertNotLastAdmin(tx, target.id, 'change the role of');
+        }
         return tx.user.update({
           where: { id: target.id },
           data: {
@@ -180,7 +253,7 @@ export class UsersService {
           },
         });
       });
-      return this.toAdminUser(user);
+      return this.present(user);
     } catch (e) {
       this.translateUnique(e);
     }
@@ -193,6 +266,7 @@ export class UsersService {
   async deactivate(actor: Authenticated, id: string): Promise<AdminUser> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'deactivate');
+    await this.assertMayHandleRole(actor, target.roleKey);
     const now = this.clock.now();
     const user = await this.prisma.$transaction(async (tx) => {
       await this.assertNotLastAdmin(tx, target.id, 'deactivate');
@@ -207,7 +281,7 @@ export class UsersService {
         data: { status: 'DEACTIVATED', deactivatedAt: now },
       });
     });
-    return this.toAdminUser(user);
+    return this.present(user);
   }
 
   /** Someone coming back: active again, with a new temporary password to change at sign-in. */
@@ -217,6 +291,7 @@ export class UsersService {
     password: string,
   ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
+    await this.assertMayHandleRole(actor, target.roleKey);
     await this.auth.confirmPassword(actor, password);
     if (target.status === 'ACTIVE') {
       throw apiError(HttpStatus.CONFLICT, 'ALREADY_ACTIVE', 'This user is already active.');
@@ -234,7 +309,7 @@ export class UsersService {
         lockedUntil: null,
       },
     });
-    return { user: this.toAdminUser(user), temporaryPassword };
+    return { user: await this.present(user), temporaryPassword };
   }
 
   /**
@@ -248,6 +323,7 @@ export class UsersService {
   ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset the password of');
+    await this.assertMayHandleRole(actor, target.roleKey);
     if (target.status !== 'ACTIVE') {
       throw apiError(
         HttpStatus.CONFLICT,
@@ -276,7 +352,7 @@ export class UsersService {
         },
       });
     });
-    return { user: this.toAdminUser(user), temporaryPassword };
+    return { user: await this.present(user), temporaryPassword };
   }
 
   /**
@@ -286,6 +362,7 @@ export class UsersService {
   async resetTwoFactor(actor: Authenticated, id: string, password: string): Promise<AdminUser> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset two-factor for');
+    await this.assertMayHandleRole(actor, target.roleKey);
     await this.auth.confirmPassword(actor, password);
     const now = this.clock.now();
     // Two-factor removed and every session ended together, or not at all.
@@ -300,7 +377,7 @@ export class UsersService {
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null },
       });
     });
-    return this.toAdminUser(user);
+    return this.present(user);
   }
 
   /** Locked after too many wrong tries: allow tries again now. */
@@ -310,6 +387,73 @@ export class UsersService {
       where: { id: target.id },
       data: { failedLoginCount: 0, lockedUntil: null },
     });
-    return this.toAdminUser(user);
+    return this.present(user);
+  }
+
+  /** Projects assigned to a user (Admin > Users > Projects). */
+  async projects(actor: Authenticated, id: string): Promise<UserProjectsResponse> {
+    const target = await this.find(id);
+    const [role, rows] = await Promise.all([
+      this.prisma.role.findUnique({
+        where: { key: target.roleKey },
+        select: { allProjects: true },
+      }),
+      this.prisma.projectAssignment.findMany({
+        // Only projects the asker can see themselves: the rest are not revealed.
+        where: { userId: target.id, project: this.projectAccess.projectWhere(actor) },
+        select: { projectId: true },
+        orderBy: { project: { code: 'asc' } },
+      }),
+    ]);
+    return {
+      userId: target.id,
+      allProjects: role?.allProjects ?? false,
+      projectIds: rows.map((r) => r.projectId),
+    };
+  }
+
+  /**
+   * Replace a user's project assignments. It grants access, so it needs the actor's password, is
+   * not allowed on yourself, and only touches projects the actor can see: assignments to other
+   * projects stay as they are, and assigning a project you cannot see is refused.
+   */
+  async setProjects(
+    actor: Authenticated,
+    id: string,
+    input: SetUserProjectsRequest,
+  ): Promise<UserProjectsResponse> {
+    const target = await this.find(id);
+    this.notOnYourself(actor, target, 'change the projects of');
+    // Password first, so project ids cannot be probed without it.
+    await this.auth.confirmPassword(actor, input.password);
+    const wanted = [...new Set(input.projectIds)];
+    const visible = await this.prisma.project.findMany({
+      where: this.projectAccess.projectWhere(actor),
+      select: { id: true },
+    });
+    const visibleIds = new Set(visible.map((p) => p.id));
+    const unknown = wanted.filter((p) => !visibleIds.has(p));
+    if (unknown.length) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ACCESS_ERROR_CODES.projectNotFound,
+        'Some of these projects do not exist.',
+        unknown.map((p) => `projectIds: ${p.slice(0, 64)}`),
+      );
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.projectAssignment.deleteMany({
+        where: { userId: target.id, projectId: { in: [...visibleIds], notIn: wanted } },
+      });
+      await tx.projectAssignment.createMany({
+        data: wanted.map((projectId) => ({
+          userId: target.id,
+          projectId,
+          assignedById: actor.user.id,
+        })),
+        skipDuplicates: true,
+      });
+    });
+    return this.projects(actor, target.id);
   }
 }

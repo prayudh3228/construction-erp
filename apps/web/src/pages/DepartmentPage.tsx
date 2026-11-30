@@ -74,6 +74,7 @@ export function DepartmentPage() {
 
 function DepartmentView({ department }: { department: Department }) {
   const Icon = DEPARTMENT_ICONS[department.id];
+  const session = useSession();
 
   if (!department.projectScoped) {
     return (
@@ -83,22 +84,38 @@ function DepartmentView({ department }: { department: Department }) {
           description={department.description}
           eyebrow={<HeaderIcon icon={<Icon aria-hidden />} text="Company settings" />}
         />
-        <Card aria-labelledby="users-heading">
-          <CardHeader>
-            <CardTitle id="users-heading">Users</CardTitle>
-            <CardDescription>
-              Create accounts, deactivate leavers, reset passwords and two-factor.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild>
-              <Link to="/admin/users">Manage users</Link>
-            </Button>
-          </CardContent>
-        </Card>
-        <p className="text-sm text-muted-foreground">
-          Roles and permissions arrive in Phase 3, company settings in Phase 4.
-        </p>
+        {session?.can('users', 'view') && (
+          <Card aria-labelledby="users-heading">
+            <CardHeader>
+              <CardTitle id="users-heading">Users</CardTitle>
+              <CardDescription>
+                Create accounts, deactivate leavers, reset passwords and two-factor, and assign
+                projects.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link to="/admin/users">Manage users</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        {session?.can('roles', 'view') && (
+          <Card aria-labelledby="roles-heading">
+            <CardHeader>
+              <CardTitle id="roles-heading">Roles and permissions</CardTitle>
+              <CardDescription>
+                See what each role may do, change it, or add a new role.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link to="/admin/roles">Manage roles</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        <p className="text-sm text-muted-foreground">Company settings arrive in Phase 4.</p>
       </div>
     );
   }

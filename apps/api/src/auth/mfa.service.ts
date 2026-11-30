@@ -4,8 +4,6 @@ import {
   type MfaSetupResponse,
   type MfaStatus,
   defaultBranding,
-  roleKeySchema,
-  roleRequiresMfa,
 } from '@erp/shared';
 import { apiError } from '../common/api-error';
 import { ENV } from '../config/config.module';
@@ -39,17 +37,13 @@ export class MfaService {
     this.box = new SecretBox(env.AUTH_ENCRYPTION_KEY);
   }
 
-  private required(user: User): boolean {
-    return roleRequiresMfa(roleKeySchema.parse(user.roleKey));
-  }
-
-  async status(user: User): Promise<MfaStatus> {
+  async status({ user, role }: Authenticated): Promise<MfaStatus> {
     const recoveryCodesLeft = await this.prisma.recoveryCode.count({
       where: { userId: user.id, usedAt: null },
     });
     return {
       enabled: user.totpEnabledAt !== null,
-      required: this.required(user),
+      required: role.requiresMfa,
       recoveryCodesLeft,
     };
   }
@@ -219,7 +213,7 @@ export class MfaService {
   /** Switch two-factor off. Not for roles that must use it. Needs the password and an app code. */
   async disable(auth: Authenticated, code: string, password: string): Promise<User> {
     const { user } = auth;
-    if (this.required(user)) {
+    if (auth.role.requiresMfa) {
       throw apiError(
         HttpStatus.FORBIDDEN,
         AUTH_ERROR_CODES.mfaCannotDisable,
