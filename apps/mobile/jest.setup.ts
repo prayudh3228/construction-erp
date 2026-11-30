@@ -16,6 +16,8 @@ jest.mock('@react-native-community/netinfo', () => {
 // No Keychain/Keystore in Jest: each test gets an empty in-memory secure store.
 beforeEach(() => {
   setSecureStorage(createMemoryStorage());
+  // Tests never reach a real API for projects unless they set a source themselves.
+  setProjectsSource(demoProjectsSource);
 });
 
 afterEach(() => {

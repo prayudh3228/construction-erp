@@ -1,6 +1,9 @@
 import {
   type AuthUser,
   type LoginResponse,
+  getSystemRole,
+  isSystemRoleKey,
+  userAccessFor,
   type MeResponse,
   type MfaVerifyRequest,
   type SessionStage,
@@ -22,12 +25,19 @@ interface Account {
   mfaSetup?: boolean;
 }
 
+/** Role name and access as the API reports them for a built-in role's defaults. */
+function roleBits(role: string): Pick<AuthUser, 'role' | 'roleName' | 'access'> {
+  if (!isSystemRoleKey(role)) return { role, roleName: role, access: userAccessFor({}, false) };
+  const r = getSystemRole(role);
+  return { role, roleName: r.name, access: userAccessFor(r.grants, r.allProjects) };
+}
+
 const user = (username: string, displayName: string, extra: Partial<AuthUser> = {}): AuthUser => ({
   id: `00000000-0000-4000-8000-${String(username.length).padStart(12, '0')}`,
   username,
   displayName,
   email: null,
-  role: 'site',
+  ...roleBits(extra.role ?? 'site'),
   mustChangePassword: false,
   mfa: { enabled: false, required: false },
   ...extra,
