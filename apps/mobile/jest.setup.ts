@@ -1,6 +1,8 @@
 import { cleanup } from '@testing-library/react-native';
+import { httpAuthClient, setAuthClient } from '@/data/auth';
 import { demoProjectsSource, setProjectsSource } from '@/data/projects';
-import { sessionStore } from '@/state/session';
+import { createMemoryStorage, setSecureStorage } from '@/lib/secure-storage';
+import { resetSessionForTests } from '@/state/session';
 import { currentSiteStore } from '@/state/site';
 import { syncStore } from '@/state/sync';
 import { resetNetwork } from '@/test/netinfo-mock';
@@ -11,10 +13,16 @@ jest.mock('@react-native-community/netinfo', () => {
   return { __esModule: true, ...mock };
 });
 
+// No Keychain/Keystore in Jest: each test gets an empty in-memory secure store.
+beforeEach(() => {
+  setSecureStorage(createMemoryStorage());
+});
+
 afterEach(() => {
   // Unmount first, so resetting the shared stores below cannot update a mounted screen outside act().
   cleanup();
-  sessionStore.set(null);
+  resetSessionForTests();
+  setAuthClient(httpAuthClient);
   currentSiteStore.set(null);
   syncStore.set({ pending: 0, state: 'idle', lastSyncedAt: null });
   setProjectsSource(demoProjectsSource);
