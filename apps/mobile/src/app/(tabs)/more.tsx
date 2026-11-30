@@ -18,6 +18,11 @@ export default function MoreScreen() {
         <AppText variant="subheading">{session.user.name}</AppText>
         <AppText variant="small">{session.user.roleLabel}</AppText>
         {isDemoMode() && <Badge label="Demo data" tone="warning" />}
+        {session.unverified && (
+          <AppText variant="small">
+            Opened without signal. Your sign-in is checked again when the phone is back online.
+          </AppText>
+        )}
       </Card>
 
       <View style={styles.section}>
@@ -40,7 +45,12 @@ export default function MoreScreen() {
         <AppText variant="caption">
           {defaultBranding.productName} · version {Constants.expoConfig?.version ?? 'unknown'}
         </AppText>
-        <Button label="Sign out" variant="danger" icon="log-out-outline" onPress={signOut} />
+        <Button
+          label="Sign out"
+          variant="danger"
+          icon="log-out-outline"
+          onPress={() => void signOut()}
+        />
       </View>
     </Screen>
   );

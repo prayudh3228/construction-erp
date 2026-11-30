@@ -70,6 +70,13 @@ A TypeScript monorepo (pnpm workspaces + Turborepo) with three apps and two pack
 - **Projects** come through a `ProjectsSource` interface like the web (`src/data/projects.ts`), with demo data from `@erp/shared/demo`.
 - **Tests:** `renderRouter` from `expo-router/testing-library` renders the real screens in Jest; NetInfo is replaced by a controllable mock (`src/test/netinfo-mock.ts`).
 
+## Phone sign-in (Phase 2d)
+
+- **Client:** `apps/mobile/src/lib/api.ts` (`apiFetch`: `x-erp-client: mobile`, Bearer token, timeout, shared-schema parsing, `ApiError` vs `NetworkError`) and `src/data/auth.ts` (`AuthClient`; tests swap in `createFakeAuth()` with `setAuthClient`).
+- **Session state** (`src/state/session.ts`): the token lives in memory and in secure storage (`src/lib/secure-storage.ts`, expo-secure-store, `WHEN_UNLOCKED_THIS_DEVICE_ONLY`) next to the last `/auth/me` profile. `restoreSession()` runs once at launch: alive → signed in; 401 → wiped with a notice; unreachable → opened from the profile as `unverified`, rechecked by the tabs layout when NetInfo says online (A55).
+- **Steps:** `pendingStep()` orders two-factor code, then temporary-password change, then two-factor setup (web only, A54). The tabs layout and login redirect to the due step; `StepGuard` keeps each step screen to its own step. Every step answer carries a new token, which replaces the old one; a 401 during a step signs the phone out with a notice.
+- **Sign-out** clears the stores and secure storage first, then tells the server (best effort).
+
 ## Authentication (Phase 2a)
 
 - **Global guard:** every API route needs a valid session unless marked `@Public()` (health, sign-in). The guard runs `AuthService.authenticate` on every request: unknown or revoked token, idle or absolute timeout, or a deactivated user all answer 401, so access ends at once. Users with `must_change_password` can only call `me`, `logout` and `change-password` (403 `PASSWORD_CHANGE_REQUIRED` elsewhere).

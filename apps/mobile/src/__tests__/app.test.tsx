@@ -8,7 +8,9 @@ import MoreScreen from '@/app/(tabs)/more';
 import SyncScreen from '@/app/(tabs)/sync';
 import RootLayout from '@/app/_layout';
 import LoginScreen from '@/app/login';
+import { setAuthClient } from '@/data/auth';
 import { setProjectsSource } from '@/data/projects';
+import { createFakeAuth } from '@/test/fake-auth';
 import { sessionStore, startDemoSession } from '@/state/session';
 import { currentSiteStore } from '@/state/site';
 import { syncStore } from '@/state/sync';
@@ -44,13 +46,15 @@ describe('sign-in', () => {
     expect(screen.queryByText('Enter your username or email.')).not.toBeOnTheScreen();
   });
 
-  it('does not accept a password yet, and says so', async () => {
+  it('a wrong password is refused with the server message, and the password is cleared', async () => {
+    setAuthClient(createFakeAuth().client);
     await renderApp('/login');
     await fireEvent.changeText(await screen.findByLabelText('Username or email, required'), 'asha');
     await fireEvent.changeText(screen.getByLabelText('Password, required'), 'secret');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByText(/next phase/)).toBeOnTheScreen();
+    expect(await screen.findByText(/Sign-in failed/)).toBeOnTheScreen();
     expect(sessionStore.get()).toBeNull();
+    expect(screen.getByLabelText('Password, required').props.value).toBe('');
     expect(screen).toHavePathname('/login');
   });
 

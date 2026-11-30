@@ -4,13 +4,23 @@ A fresh session should be able to resume from this file alone.
 
 ## Status
 
-- **Current phase:** 2c (User administration), built on branch `phase-02c-user-admin`, waiting for its pull request. 2b is merged (PR #5), 2a (PR #4); 1a and 1b (PRs #2, #3).
+- **Current phase:** 2d (Phone sign-in), built on top of 2c, waiting for its pull request. 2c is PR #6 (green, waiting to merge); 2b is merged (PR #5), 2a (PR #4); 1a and 1b (PRs #2, #3).
 - Phase 2c was split again: **2c** user admin (this), **2d** phone sign-in with secure storage.
 - Phase 2 is split: **2a** users, passwords, sessions/timeouts, lockout, sign-in/out, password change (this); **2b** two-factor (TOTP + recovery codes) for Admin/Director/Finance; **2c** user admin (create, deactivate leavers, reset password) and phone sign-in with secure storage.
-- **Next:** 2d (phone sign-in). Do not start it without approval.
+- **Next:** Phase 3 (roles and permissions). Do not start it without approval.
 - Phase 1 was split into 1a (web) and 1b (mobile) because it was too big for one PR.
 
 ## Done
+
+### Phase 2d: Phone sign-in (30-11-2026)
+
+- Mobile: real password sign-in against the API (Bearer token), two-factor code or recovery code, temporary-password change with the shared live checklist, setup-on-the-web screen for roles that must set up two-factor (A54), step order matching the web, sign-out that wipes the phone first.
+- Secure storage (expo-secure-store, this device only) for the token and last profile; launch checks the session with the server; no signal opens from the saved profile marked unverified and rechecks when back online, signing out leavers (A55).
+- API client with the mobile client header, timeouts and a clear no-signal message; demo one-click sign-in unchanged.
+- Tests: mobile Jest sign-in suite against a fake server; e2e `mobile-sign-in.spec.ts` checks the phone contract against the real stack (token in the body, no cookie, sign-out ends the token, setup step enforced). The API needed no changes (mobile Bearer sessions and timeouts exist since 2a).
+- Checked by hand: the phone's browser export, served with a proxy to the Compose stack, signed in as demo.hr (Today), demo.director (setup-on-web step), demo.newstarter (choose password) and demo.admin (code step), and signed out.
+- Fresh-eyes review fix: a phone opened from the saved profile while it had Wi-Fi but the server was down never checked again (the connection did not change), so a leaver could stay signed in; it now rechecks every minute while unverified.
+- Not tried on a physical phone yet (Keychain/Keystore behaviour is covered by expo-secure-store, not by our tests).
 
 ### Phase 2c: User administration (28-11-2026)
 
@@ -102,6 +112,7 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 - E2E password sign-ins can take a few seconds under parallel load (production-cost scrypt in Docker); `auth.spec.ts` allows 15 s for those steps only.
 - Seeding needs `DEMO_USER_PASSWORD` (Compose and CI set it; locally it is in `apps/api/.env`).
 
+- Mobile sign-in tests use `createFakeAuth()` (`src/test/fake-auth.ts`) and a memory secure store; `jest.setup.ts` resets both. Point a build at an API with `EXPO_PUBLIC_API_URL`.
 - Mobile: add Expo packages with `pnpm exec expo install <pkg>` (picks SDK-matching versions), run from `apps/mobile`. It is slow on Windows (minutes).
 - Mobile Jest: Testing Library v14 `fireEvent` returns a promise; always `await` it (and `await act(async () => ...)`), or updates leak into the next test. `jest.setup.ts` unmounts before resetting the shared stores.
 - Mobile Jest `transformIgnorePatterns` is the Expo pnpm pattern plus `standard-navigation` (an ESM-only dependency of expo-router).
@@ -127,6 +138,7 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Decisions log
 
+- 30-11-2026: Phase 2d: two-factor setup only on the web (A54); phone opens offline from the saved profile, rechecked online (A55).
 - 28-11-2026: Phase 2c split into 2c (user admin) and 2d (phone sign-in). Admin-only user management (A49); admin password for access-granting actions (A52).
 - 28-11-2026: 2b review fixes: password change before two-factor setup (A47); password re-check for two-factor changes (A48). The user asked for lesser tasks (docs, test runs, routine reviews) to go to Sonnet sub-agents.
 - 27-11-2026: Phase 2b on top of unmerged 2a. Demo one-click sign-in skips two-factor (A41); wrong codes share the password lockout (A43).
