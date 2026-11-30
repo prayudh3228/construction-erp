@@ -31,6 +31,14 @@ const DesignSystemPage = lazy(() =>
   import('@/pages/DesignSystemPage').then((m) => ({ default: m.DesignSystemPage })),
 );
 
+// Admin screens with a lot of code: loaded on demand.
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+const AuditLogPage = lazy(() =>
+  import('@/pages/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
+);
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -197,6 +205,26 @@ const rolesAdminRoute = createRoute({
   component: RolesAdminPage,
 });
 
+const settingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'admin/settings',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading company settings…" />}>
+      <SettingsPage />
+    </Suspense>
+  ),
+});
+
+const auditLogRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'admin/audit',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading audit log…" />}>
+      <AuditLogPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -216,6 +244,8 @@ export const routeTree = rootRoute.addChildren([
     accountSecurityRoute,
     usersAdminRoute,
     rolesAdminRoute,
+    settingsRoute,
+    auditLogRoute,
     departmentRoute,
   ]),
 ]);

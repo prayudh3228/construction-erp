@@ -414,6 +414,10 @@ describe('branding logo', () => {
       '<foreignObject><div/></foreignObject>',
       '<style>@import "https://example.com/x.css";</style>',
       '<rect style="fill:url(https://example.com/x)"/>',
+      '<a x:href="https://example.com">x</a>',
+      '<a href="&#106;avascript:alert(1)">x</a>',
+      '<animate attributeName="href" to="javascript:alert(1)"/>',
+      '<set attributeName="href" to="x"/>',
     ]) {
       expect(logoProblem('image/svg+xml', svg(bad)), bad).toContain('scripts or links');
     }

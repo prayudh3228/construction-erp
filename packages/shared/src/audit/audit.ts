@@ -138,7 +138,10 @@ export const auditQuerySchema = z
     entityId: z.string().max(80).optional(),
     /** Words in the summary, the item or the person's name. */
     q: z.string().trim().max(100).optional(),
-    before: z.string().max(200).optional(),
+    before: z
+      .string()
+      .regex(/^\d{1,19}$/, 'Not a valid page.')
+      .optional(),
     limit: z.coerce.number().int().min(1).max(200).default(50),
   })
   .refine((v) => !v.from || !v.to || v.from <= v.to, {

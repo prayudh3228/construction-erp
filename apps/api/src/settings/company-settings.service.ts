@@ -17,7 +17,7 @@ import { AuditService, diffFields } from '../audit/audit.service';
 import { type Authenticated, AuthService } from '../auth/auth.service';
 import { SessionPolicy } from '../auth/session-policy';
 import { apiError } from '../common/api-error';
-import { type CompanyProfile as ProfileRow } from '../generated/prisma/client';
+import { type CompanyProfile as ProfileRow, Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 const PROFILE_FIELDS = [
@@ -67,36 +67,38 @@ export class CompanySettingsService {
   }
 
   async updateProfile(actor: Authenticated, input: CompanyProfileFields): Promise<CompanyProfile> {
-    const row = await this.prisma.$transaction(async (tx) => {
-      // Lock the row (when there is one) so two admins saving at once are recorded in order.
-      await tx.$queryRaw`SELECT id FROM company_profile WHERE id = 1 FOR UPDATE`;
-      const before = await tx.companyProfile.findUnique({ where: { id: 1 } });
-      const saved = await tx.companyProfile.upsert({
-        where: { id: 1 },
-        create: { id: 1, ...input, ...by(actor) },
-        update: { ...input, ...by(actor) },
-      });
-      const changes = before
-        ? diffFields(before, saved, PROFILE_FIELDS)
-        : diffFields({} as ProfileRow, saved, PROFILE_FIELDS);
-      if (changes.length) {
-        await this.audit.record(
-          {
-            event: 'settings.company_updated',
-            area: 'settings',
-            entityType: 'company_profile',
-            entityId: '1',
-            entityLabel: saved.legalName,
-            summary: before
-              ? `Changed the company profile: ${changes.map((c) => c.field).join(', ')}`
-              : 'Saved the company profile for the first time',
-            changes,
-          },
-          tx,
-        );
-      }
-      return saved;
-    });
+    const row = await firstSaveRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        // Lock the row (when there is one) so two admins saving at once are recorded in order.
+        await tx.$queryRaw`SELECT id FROM company_profile WHERE id = 1 FOR UPDATE`;
+        const before = await tx.companyProfile.findUnique({ where: { id: 1 } });
+        const saved = await tx.companyProfile.upsert({
+          where: { id: 1 },
+          create: { id: 1, ...input, ...by(actor) },
+          update: { ...input, ...by(actor) },
+        });
+        const changes = before
+          ? diffFields(before, saved, PROFILE_FIELDS)
+          : diffFields({} as ProfileRow, saved, PROFILE_FIELDS);
+        if (changes.length) {
+          await this.audit.record(
+            {
+              event: 'settings.company_updated',
+              area: 'settings',
+              entityType: 'company_profile',
+              entityId: '1',
+              entityLabel: saved.legalName,
+              summary: before
+                ? `Changed the company profile: ${changes.map((c) => c.field).join(', ')}`
+                : 'Saved the company profile for the first time',
+              changes,
+            },
+            tx,
+          );
+        }
+        return saved;
+      }),
+    );
     return presentProfile(row);
   }
 
@@ -161,63 +163,65 @@ export class CompanySettingsService {
       if (problem) throw invalidLogo(problem);
       logo = { bytes, type };
     }
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM branding WHERE id = 1 FOR UPDATE`;
-      const before = await tx.branding.findUnique({
-        where: { id: 1 },
-        select: { companyName: true, productName: true, logoType: true },
-      });
-      const now = new Date();
-      const logoData =
-        logo === undefined
-          ? {}
-          : logo === null
-            ? { logo: null, logoType: null, logoUpdatedAt: null }
-            : { logo: logo.bytes, logoType: logo.type, logoUpdatedAt: now };
-      await tx.branding.upsert({
-        where: { id: 1 },
-        create: {
-          id: 1,
-          companyName: input.companyName,
-          productName: input.productName,
-          ...logoData,
-          ...by(actor),
-        },
-        update: {
-          companyName: input.companyName,
-          productName: input.productName,
-          ...logoData,
-          ...by(actor),
-        },
-      });
-      const was = before ?? { ...defaultBranding, logoType: null };
-      const changes = diffFields(
-        { companyName: was.companyName, productName: was.productName },
-        { companyName: input.companyName, productName: input.productName },
-        ['companyName', 'productName'],
-      );
-      if (logo !== undefined) {
-        changes.push({
-          field: 'logo',
-          from: was.logoType ? `uploaded (${was.logoType})` : 'placeholder',
-          to: logo ? `uploaded (${logo.type}, ${logo.bytes.length} bytes)` : 'placeholder',
+    await firstSaveRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM branding WHERE id = 1 FOR UPDATE`;
+        const before = await tx.branding.findUnique({
+          where: { id: 1 },
+          select: { companyName: true, productName: true, logoType: true },
         });
-      }
-      if (changes.length) {
-        await this.audit.record(
-          {
-            event: 'settings.branding_updated',
-            area: 'settings',
-            entityType: 'branding',
-            entityId: '1',
-            entityLabel: input.companyName,
-            summary: `Changed the branding: ${changes.map((c) => c.field).join(', ')}`,
-            changes,
+        const now = new Date();
+        const logoData =
+          logo === undefined
+            ? {}
+            : logo === null
+              ? { logo: null, logoType: null, logoUpdatedAt: null }
+              : { logo: logo.bytes, logoType: logo.type, logoUpdatedAt: now };
+        await tx.branding.upsert({
+          where: { id: 1 },
+          create: {
+            id: 1,
+            companyName: input.companyName,
+            productName: input.productName,
+            ...logoData,
+            ...by(actor),
           },
-          tx,
+          update: {
+            companyName: input.companyName,
+            productName: input.productName,
+            ...logoData,
+            ...by(actor),
+          },
+        });
+        const was = before ?? { ...defaultBranding, logoType: null };
+        const changes = diffFields(
+          { companyName: was.companyName, productName: was.productName },
+          { companyName: input.companyName, productName: input.productName },
+          ['companyName', 'productName'],
         );
-      }
-    });
+        if (logo !== undefined) {
+          changes.push({
+            field: 'logo',
+            from: was.logoType ? `uploaded (${was.logoType})` : 'placeholder',
+            to: logo ? `uploaded (${logo.type}, ${logo.bytes.length} bytes)` : 'placeholder',
+          });
+        }
+        if (changes.length) {
+          await this.audit.record(
+            {
+              event: 'settings.branding_updated',
+              area: 'settings',
+              entityType: 'branding',
+              entityId: '1',
+              entityLabel: input.companyName,
+              summary: `Changed the branding: ${changes.map((c) => c.field).join(', ')}`,
+              changes,
+            },
+            tx,
+          );
+        }
+      }),
+    );
     return this.brandingSettings();
   }
 
@@ -247,45 +251,61 @@ export class CompanySettingsService {
     password: string,
   ): Promise<SecuritySettings> {
     await this.auth.confirmPassword(actor, password);
-    await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM security_settings WHERE id = 1 FOR UPDATE`;
-      const before = await tx.securitySettings.findUnique({ where: { id: 1 } });
-      await tx.securitySettings.upsert({
-        where: { id: 1 },
-        create: { id: 1, ...input, ...by(actor) },
-        update: { ...input, ...by(actor) },
-      });
-      const fields = [
-        'webIdleMinutes',
-        'webAbsoluteHours',
-        'mobileIdleHours',
-        'mobileAbsoluteDays',
-      ] as const;
-      const empty = {
-        webIdleMinutes: null,
-        webAbsoluteHours: null,
-        mobileIdleHours: null,
-        mobileAbsoluteDays: null,
-      };
-      const changes = diffFields<SessionTimeouts>(before ?? empty, input, fields);
-      if (changes.length) {
-        await this.audit.record(
-          {
-            event: 'settings.security_updated',
-            area: 'settings',
-            entityType: 'security_settings',
-            entityId: '1',
-            entityLabel: 'Session timeouts',
-            summary: `Changed session timeouts: ${changes.map((c) => c.field).join(', ')}`,
-            changes,
-            details: { emptyMeansServerDefault: true },
-          },
-          tx,
-        );
-      }
-    });
+    await firstSaveRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM security_settings WHERE id = 1 FOR UPDATE`;
+        const before = await tx.securitySettings.findUnique({ where: { id: 1 } });
+        await tx.securitySettings.upsert({
+          where: { id: 1 },
+          create: { id: 1, ...input, ...by(actor) },
+          update: { ...input, ...by(actor) },
+        });
+        const fields = [
+          'webIdleMinutes',
+          'webAbsoluteHours',
+          'mobileIdleHours',
+          'mobileAbsoluteDays',
+        ] as const;
+        const empty = {
+          webIdleMinutes: null,
+          webAbsoluteHours: null,
+          mobileIdleHours: null,
+          mobileAbsoluteDays: null,
+        };
+        const changes = diffFields<SessionTimeouts>(before ?? empty, input, fields);
+        if (changes.length) {
+          await this.audit.record(
+            {
+              event: 'settings.security_updated',
+              area: 'settings',
+              entityType: 'security_settings',
+              entityId: '1',
+              entityLabel: 'Session timeouts',
+              summary: `Changed session timeouts: ${changes.map((c) => c.field).join(', ')}`,
+              changes,
+              details: { emptyMeansServerDefault: true },
+            },
+            tx,
+          );
+        }
+      }),
+    );
     await this.policy.ensureFresh(true);
     return this.security();
+  }
+}
+
+/**
+ * The settings rows are created by the first save. Two admins saving for the very first time at
+ * the same moment: the second insert hits the primary key; trying once more turns it into an
+ * ordinary update of the row the first one created.
+ */
+async function firstSaveRetry<T>(save: () => Promise<T>): Promise<T> {
+  try {
+    return await save();
+  } catch (e) {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return save();
+    throw e;
   }
 }
 

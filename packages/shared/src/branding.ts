@@ -75,7 +75,7 @@ export function logoProblem(type: LogoType, bytes: Uint8Array): string | null {
       const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
       if (!/<svg[\s>]/i.test(text)) return notType('SVG');
       if (
-        /<script|<foreignobject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|<!entity|xlink:href\s*=\s*(?!["']?#)|\shref\s*=\s*(?!["']?#)|@import|url\(\s*["']?\s*(?:[a-z]+:|\/\/)/i.test(
+        /<script|<foreignobject|<animate|<set[\s>]|&#|[a-z]+:href\s*=\s*(?!["']?#)|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|<!entity|xlink:href\s*=\s*(?!["']?#)|\shref\s*=\s*(?!["']?#)|@import|url\(\s*["']?\s*(?:[a-z]+:|\/\/)/i.test(
           text,
         )
       ) {

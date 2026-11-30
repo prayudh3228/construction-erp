@@ -241,7 +241,11 @@ export class NumberingService {
         ON CONFLICT DO NOTHING`;
       if (inserted === 1) return number;
     }
-    throw new Error(`Numbering series ${key}: ${MAX_SKIPS} numbers in a row were already used`);
+    throw apiError(
+      HttpStatus.CONFLICT,
+      NUMBERING_ERROR_CODES.exhausted,
+      `The next ${MAX_SKIPS} ${type.label} numbers were already used. Raise the first number in Company settings > Numbering.`,
+    );
   }
 }
 

@@ -274,6 +274,44 @@ describe('admin actions', () => {
   });
 });
 
+describe('attribution and rollback', () => {
+  it('records each of many parallel requests against the right person', async () => {
+    const admins = await Promise.all([makeUser('admin'), makeUser('admin'), makeUser('admin')]);
+    const targets = await Promise.all(admins.map(() => makeUser('stores')));
+    await Promise.all(
+      targets.flatMap((t, i) =>
+        Array.from({ length: 3 }, () =>
+          as(admins[i]!).post(`/admin/users/${t.id}/unlock`, {}).expect(200),
+        ),
+      ),
+    );
+    for (const [i, t] of targets.entries()) {
+      const rows = await eventsFor(t.id);
+      expect(rows).toHaveLength(3);
+      for (const r of rows) expect(r.actorId).toBe(admins[i]!.id);
+    }
+  });
+
+  it('a change that fails records nothing', async () => {
+    const admin = await makeUser('admin');
+    const key = `${ROLE_PREFIX}dup${Date.now() % 100000}`;
+    const body = {
+      key,
+      name: 'Duplicate',
+      description: '',
+      allProjects: false,
+      requiresMfa: true,
+      grants: { stock: ['view'] },
+      password: PASSWORD,
+    };
+    await as(admin).post('/admin/roles', body).expect(201);
+    await as(admin)
+      .post('/admin/roles', { ...body, name: 'Second' })
+      .expect(409);
+    expect((await eventsFor(key)).map((e) => e.event)).toEqual(['role.created']);
+  });
+});
+
 describe('searching and exporting', () => {
   it('filters, pages without gaps or repeats, and needs the audit permission', async () => {
     const admin = await makeUser('admin');
@@ -316,6 +354,7 @@ describe('searching and exporting', () => {
     await as(admin).get('/admin/audit/00000000-0000-0000-0000-000000000000').expect(404);
     await as(admin).get('/admin/audit?from=2026-12-01&to=2026-11-01').expect(400);
     await as(admin).get('/admin/audit?area=nowhere').expect(400);
+    await as(admin).get('/admin/audit?before=abc').expect(400);
 
     // Finance has no audit permission; the Director may view and export.
     const finance = await makeUser('finance');

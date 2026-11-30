@@ -294,6 +294,23 @@ export class ApprovalRulesService {
     try {
       const row = await this.prisma.$transaction(async (tx) => {
         const before = await this.lockEditable(tx, id);
+        // Moving the start later must not leave days with no limits at all.
+        if (effectiveFrom > isoOf(before.effectiveFrom)) {
+          const earlier = await tx.approvalPolicyVersion.count({
+            where: {
+              subject: before.subject,
+              id: { not: id },
+              effectiveFrom: { lte: before.effectiveFrom },
+            },
+          });
+          if (earlier === 0) {
+            throw apiError(
+              HttpStatus.CONFLICT,
+              APPROVAL_ERROR_CODES.lastVersion,
+              'Starting these limits later would leave days with no limits at all. Add new limits for the later date instead.',
+            );
+          }
+        }
         await tx.approvalLevel.deleteMany({ where: { versionId: id } });
         const updated = await tx.approvalPolicyVersion.update({
           where: { id },
@@ -327,8 +344,8 @@ export class ApprovalRulesService {
             ],
             details: {
               subject: subject.key,
-              before: this.auditPolicy(beforePolicy),
-              after: this.auditPolicy(policy),
+              before: { ...this.auditPolicy(beforePolicy), note: before.note },
+              after: { ...this.auditPolicy(policy), note: input.note },
             },
           },
           tx,

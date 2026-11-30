@@ -7,7 +7,9 @@ import {
   SYSTEM_ROLE_KEYS,
   addedGrants,
   grantsToPairs,
+  getApprovalSubject,
   getModule,
+  toIsoDateInIndia,
   hasGrant,
   normalizeGrants,
   pairsToGrants,
@@ -195,6 +197,7 @@ export class RolesService {
       const row = await tx.role.findUnique({ where: { key }, ...WITH_DETAILS });
       if (!row) throw roleNotFound();
       const fresh = this.planUpdate(actor, key, present(row), input);
+      await this.assertApproversKeepApprove(tx, key, fresh.next.grants);
       if (fresh.accessChange && !accessChange) {
         // Someone else changed the role meanwhile, so this edit now changes access too.
         await this.auth.confirmPassword(actor, input.password);
@@ -304,6 +307,48 @@ export class RolesService {
         throw roleInUse(1);
       }
       throw e;
+    }
+  }
+
+  /**
+   * A role named in approval limits that apply today or later must keep the approve permission
+   * of that module, or those amounts could no longer be approved by anyone.
+   */
+  private async assertApproversKeepApprove(
+    tx: Prisma.TransactionClient,
+    key: string,
+    grants: Grants,
+  ): Promise<void> {
+    const levels = await tx.approvalLevel.findMany({
+      where: { roleKey: key },
+      select: { version: { select: { id: true, subject: true, effectiveFrom: true } } },
+    });
+    if (!levels.length) return;
+    const versions = await tx.approvalPolicyVersion.findMany({
+      select: { id: true, subject: true, effectiveFrom: true },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    const today = toIsoDateInIndia(new Date());
+    const inForce = (v: { id: string; subject: string; effectiveFrom: Date }) => {
+      if (v.effectiveFrom.toISOString().slice(0, 10) >= today) return true;
+      const current = versions.find(
+        (x) => x.subject === v.subject && x.effectiveFrom.toISOString().slice(0, 10) <= today,
+      );
+      return current?.id === v.id;
+    };
+    const blocked = new Set<string>();
+    for (const { version } of levels) {
+      const subject = getApprovalSubject(version.subject);
+      if (subject && inForce(version) && !hasGrant(grants, subject.module, 'approve')) {
+        blocked.add(subject.label.toLowerCase());
+      }
+    }
+    if (blocked.size) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ACCESS_ERROR_CODES.roleInUse,
+        `This role approves ${[...blocked].join(', ')} in the approval limits. Change those limits first (Company settings > Approval limits), then remove the approve permission.`,
+      );
     }
   }
 

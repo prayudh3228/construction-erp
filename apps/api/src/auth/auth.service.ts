@@ -386,12 +386,20 @@ export class AuthService {
     }
 
     const idleEnd = session.lastSeenAt.getTime() + this.idleTimeoutMs(session.client);
-    if (session.expiresAt <= now || idleEnd <= now.getTime()) {
+    // The absolute limit in force now also applies to sessions opened before it was lowered.
+    const absoluteEnd =
+      session.stage === 'FULL'
+        ? Math.min(
+            session.expiresAt.getTime(),
+            session.createdAt.getTime() + this.absoluteTimeoutMs(session.client),
+          )
+        : session.expiresAt.getTime();
+    if (absoluteEnd <= now.getTime() || idleEnd <= now.getTime()) {
       await this.prisma.session.updateMany({
         where: { id: session.id, revokedAt: null },
         data: {
           revokedAt: now,
-          revokedReason: session.expiresAt <= now ? 'expired' : 'idle_timeout',
+          revokedReason: absoluteEnd <= now.getTime() ? 'expired' : 'idle_timeout',
         },
       });
       throw apiError(

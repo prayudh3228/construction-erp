@@ -245,4 +245,5 @@ export const NUMBERING_ERROR_CODES = {
   invalidSeries: 'NUMBERING_SERIES_INVALID',
   projectRequired: 'NUMBERING_PROJECT_REQUIRED',
   tooLong: 'NUMBERING_NUMBER_TOO_LONG',
+  exhausted: 'NUMBERING_NUMBERS_USED',
 } as const;

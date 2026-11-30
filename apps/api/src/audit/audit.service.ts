@@ -164,7 +164,6 @@ export class AuditService {
   async search(query: AuditQuery): Promise<AuditPage> {
     const where = this.where(query);
     const cursor = query.before ? decodeCursor(query.before) : null;
-    if (query.before && cursor === null) return { events: [], nextCursor: null };
     const rows = await this.prisma.auditEvent.findMany({
       where: cursor === null ? where : { AND: [where, { seq: { lt: cursor } }] },
       // Insertion order (newest first): the true order, even for events in the same millisecond.

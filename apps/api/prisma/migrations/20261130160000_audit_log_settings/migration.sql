@@ -184,8 +184,8 @@ ALTER TABLE "number_counters" ADD CONSTRAINT "number_counters_value_check" CHECK
 ALTER TABLE "approval_policy_versions" ADD CONSTRAINT "approval_policy_versions_mode_check" CHECK ("mode" IN ('single', 'chain'));
 ALTER TABLE "approval_levels" ADD CONSTRAINT "approval_levels_amount_check" CHECK ("up_to_paise" IS NULL OR "up_to_paise" > 0);
 
--- The audit log is append-only: no row can be changed or deleted, and the table cannot be
--- emptied, by the application or anyone else using its database account.
+-- The audit log is append-only: the application cannot change, delete or empty it. (The table
+-- owner could still drop this trigger; a separate non-owner application account is Phase 34.)
 CREATE FUNCTION "audit_events_append_only"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     RAISE EXCEPTION 'audit_events is append-only: % is not allowed', TG_OP

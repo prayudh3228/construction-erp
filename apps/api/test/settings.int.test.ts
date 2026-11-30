@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Authenticated, AuthService } from '../src/auth/auth.service';
 import { hashPassword } from '../src/auth/password-hasher';
+import { SessionPolicy } from '../src/auth/session-policy';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { ApprovalRulesService } from '../src/settings/approval-rules.service';
 import { NumberingService } from '../src/settings/numbering.service';
@@ -86,6 +87,7 @@ async function restore() {
   if (saved.branding) await prisma.branding.create({ data: saved.branding as never });
   await prisma.securitySettings.deleteMany({});
   if (saved.security) await prisma.securitySettings.create({ data: saved.security as never });
+  await app.get(SessionPolicy).ensureFresh(true);
   await prisma.issuedNumber.deleteMany({ where: { seriesKey: { in: TEST_SERIES } } });
   await prisma.numberCounter.deleteMany({ where: { seriesKey: { in: TEST_SERIES } } });
   for (const s of saved.series as { key: string }[]) {
@@ -340,6 +342,28 @@ describe('session timeouts', () => {
       where: { event: 'settings.security_updated', actorId: admin.id },
     });
     expect(event.changes).toEqual([{ field: 'webIdleMinutes', from: null, to: 10 }]);
+  });
+});
+
+describe('session timeouts, absolute limit', () => {
+  it('lowering the absolute limit also ends sessions opened before the change', async () => {
+    const admin = await makeUser('admin');
+    const hr = await makeUser('hr');
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: hr.id } });
+    const opened = await app.get(AuthService).openSession(user, 'web', {});
+    const web = { ...hr, token: opened.token };
+    // Keep it active: touch it every 20 minutes (the idle limit is 30).
+    for (let i = 0; i < 7; i++) {
+      clock.advance(20 * 60_000);
+      await as(web).get('/auth/me').expect(200);
+    }
+    // 2 h 20 min old and active. Lower the web absolute limit to 2 hours: it ends now.
+    const current = (await as(admin).get('/admin/settings/security').expect(200)).body.saved;
+    await as(admin)
+      .put('/admin/settings/security', { ...current, webAbsoluteHours: 2, password: PASSWORD })
+      .expect(200);
+    const res = await as(web).get('/auth/me').expect(401);
+    expect(res.body.code).toBe('SESSION_EXPIRED');
   });
 });
 
@@ -639,6 +663,24 @@ describe('approval limits', () => {
       rules.assertMayApprove(finance, 'payment', L(3_00_000), date, afterFinance),
     ).rejects.toMatchObject({ response: { code: 'APPROVAL_REFUSED' } });
     expect((await rules.state('payment', L(3_00_000), date, afterFinance)).status).toBe('pending');
+  });
+
+  it('a role that approves in current limits cannot lose the approve permission', async () => {
+    const admin = await makeUser('admin');
+    const res = await as(admin)
+      .patch('/admin/roles/planning', {
+        grants: {
+          projects: ['view', 'create', 'edit', 'export'],
+          indents: ['view'],
+        },
+        password: PASSWORD,
+      })
+      .expect(409);
+    expect(res.body.message).toContain('approves indents');
+    const perms = await prisma.rolePermission.count({
+      where: { roleKey: 'planning', module: 'indents', action: 'approve' },
+    });
+    expect(perms).toBe(1);
   });
 
   it('a role named in approval limits cannot be deleted', async () => {

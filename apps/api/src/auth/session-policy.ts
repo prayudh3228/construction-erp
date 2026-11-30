@@ -19,6 +19,8 @@ export class SessionPolicy {
   private values: TimeoutValues;
   private loadedAt = -Infinity;
   private loading: Promise<void> | null = null;
+  /** Each load's number: an older load finishing late never overwrites a newer one. */
+  private generation = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -57,8 +59,10 @@ export class SessionPolicy {
     // Wall-clock time, not the injectable clock: tests move the clock by hours at a time.
     if (!force && Date.now() - this.loadedAt < REFRESH_MS) return;
     if (!force && this.loading) return this.loading;
+    const generation = ++this.generation;
     const load = (async () => {
       const row = await this.prisma.securitySettings.findUnique({ where: { id: 1 } });
+      if (generation !== this.generation) return;
       this.values = this.combine(row);
       this.loadedAt = Date.now();
     })();
