@@ -9,7 +9,7 @@ import {
   departmentAppliesTo,
   visibleDepartments,
 } from '@erp/shared';
-import { useParams } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { type ColumnDef } from '@tanstack/react-table';
 import { Briefcase, Lock, SearchX } from 'lucide-react';
 import { type ReactNode, useMemo } from 'react';
@@ -83,10 +83,22 @@ function DepartmentView({ department }: { department: Department }) {
           description={department.description}
           eyebrow={<HeaderIcon icon={<Icon aria-hidden />} text="Company settings" />}
         />
-        <EmptyState
-          title="Settings arrive soon"
-          description="Users and sign-in come in Phase 2, roles and permissions in Phase 3, and company settings in Phase 4."
-        />
+        <Card aria-labelledby="users-heading">
+          <CardHeader>
+            <CardTitle id="users-heading">Users</CardTitle>
+            <CardDescription>
+              Create accounts, deactivate leavers, reset passwords and two-factor.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild>
+              <Link to="/admin/users">Manage users</Link>
+            </Button>
+          </CardContent>
+        </Card>
+        <p className="text-sm text-muted-foreground">
+          Roles and permissions arrive in Phase 3, company settings in Phase 4.
+        </p>
       </div>
     );
   }

@@ -18,7 +18,17 @@
     "test:integration": {
       "dependsOn": ["^build"],
       "cache": false,
-      "env": ["DATABASE_URL"]
+      "env": [
+        "DATABASE_URL",
+        "NODE_ENV",
+        "PORT",
+        "CORS_ORIGIN",
+        "TRUST_PROXY",
+        "APP_VERSION",
+        "PASSWORD_HASH_COST",
+        "AUTH_*",
+        "DEMO_*"
+      ]
     },
     "dev": {
       "dependsOn": ["^build"],

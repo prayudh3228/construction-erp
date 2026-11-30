@@ -4,12 +4,19 @@ A fresh session should be able to resume from this file alone.
 
 ## Status
 
-- **Current phase:** 2b (Two-factor sign-in), built on branch `phase-02b-two-factor`, which is stacked on `phase-02a-auth-core` (2a approved but not merged yet; merge 2a first). Phase 1a and 1b are merged (PRs #2, #3).
+- **Current phase:** 2c (User administration), built on branch `phase-02c-user-admin`, waiting for its pull request. 2b is merged (PR #5), 2a (PR #4); 1a and 1b (PRs #2, #3).
+- Phase 2c was split again: **2c** user admin (this), **2d** phone sign-in with secure storage.
 - Phase 2 is split: **2a** users, passwords, sessions/timeouts, lockout, sign-in/out, password change (this); **2b** two-factor (TOTP + recovery codes) for Admin/Director/Finance; **2c** user admin (create, deactivate leavers, reset password) and phone sign-in with secure storage.
-- **Next:** 2c (user admin and phone sign-in). Do not start it without approval.
+- **Next:** 2d (phone sign-in). Do not start it without approval.
 - Phase 1 was split into 1a (web) and 1b (mobile) because it was too big for one PR.
 
 ## Done
+
+### Phase 2c: User administration (28-11-2026)
+
+- API `/api/admin/users`: list, create (temporary password shown once), edit, deactivate leavers (sessions end in the same transaction), reactivate (new temporary password), reset password, reset two-factor, unlock. Admin role only (provisional `RolesGuard`). Guard rails: nothing on yourself that locks you out; last active Admin protected under a row lock; admin password asked again for every access-granting action.
+- Web: Users screen (`/admin/users`) with search, filters, badges (locked, must change password), row actions and one-time temporary-password dialog; link from the Admin department page. Built by a Sonnet sub-agent to a spec and reviewed here.
+- Fresh-eyes review (Sonnet): 7 items, fixed: zero-admin race (two admins demoting/deactivating each other), no-store only on /auth, no password re-check on create/role change/reactivate, a confirmed password could cost a try, resets not atomic with ending sessions, reset password offered for deactivated users.
 
 ### Phase 2b: Two-factor sign-in (27-11-2026)
 
@@ -79,6 +86,9 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Gotchas
 
+- `/api/admin/*` routes use `@UseGuards(RolesGuard)` + `@RequireRoles('admin')` (provisional, Phase 3 replaces it). Every `/api` answer is `Cache-Control: no-store`.
+- Web tests for the Users screen use `FakeUsers` (`src/test/fake-users.ts`), reset in `test-setup.ts`.
+
 - New required setting `AUTH_ENCRYPTION_KEY` (32 bytes, base64); the demo value is in `.env.example`, Compose and CI. Seeds also need `DEMO_TOTP_SECRET`.
 - Routes a half-signed-in session may use need `@AllowDuringMfa()`.
 - E2E: demo.admin codes come from `DEMO_TOTP_SECRET`; each code works once, so `two-factor.spec.ts` runs serially and waits for a fresh 30-second step if needed. Password-sign-in E2E uses demo.hr (no two-factor).
@@ -117,6 +127,7 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Decisions log
 
+- 28-11-2026: Phase 2c split into 2c (user admin) and 2d (phone sign-in). Admin-only user management (A49); admin password for access-granting actions (A52).
 - 28-11-2026: 2b review fixes: password change before two-factor setup (A47); password re-check for two-factor changes (A48). The user asked for lesser tasks (docs, test runs, routine reviews) to go to Sonnet sub-agents.
 - 27-11-2026: Phase 2b on top of unmerged 2a. Demo one-click sign-in skips two-factor (A41); wrong codes share the password lockout (A43).
 - 26-11-2026: Phase 2 split into 2a/2b/2c. Server-side sessions (A32), scrypt (A33), lockout and generic messages (A34). Q1 to be answered by the owner before Phase 5; Q2 deferred to the end.

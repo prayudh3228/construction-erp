@@ -18,8 +18,8 @@ export function configureApp(app: INestApplication): void {
   app.use(helmet());
   app.use(cookieParser());
   app.use(clientHeaderMiddleware);
-  // Sign-in answers can carry tokens, authenticator secrets and recovery codes: never cache them.
-  app.use(`/${API_PREFIX}/auth`, (_req: Request, res: Response, next: NextFunction) => {
+  // API answers can carry tokens, secrets, temporary passwords and business data: never cache.
+  app.use(`/${API_PREFIX}`, (_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });

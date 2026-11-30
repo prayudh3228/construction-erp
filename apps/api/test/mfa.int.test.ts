@@ -1,10 +1,11 @@
 import { type INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../src/auth/password-hasher';
 import { SecretBox } from '../src/auth/secret-box';
 import { totpCode, totpStep } from '../src/auth/totp';
 import { loadEnv } from '../src/config/env';
+import { AuthService } from '../src/auth/auth.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { FakeClock, createTestApp } from './app';
 
@@ -283,6 +284,28 @@ describe('the second step of sign-in', () => {
     await prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: 4 } });
     const cookie = cookieOf(await login(user.username).expect(200));
     await post('/mfa/verify', cookie, { code: codeNow() }).expect(200);
+  });
+
+  it('a sign-in elsewhere during the password step does not break it (counter never below zero)', async () => {
+    const user = await makeUser({ mfa: true });
+    // Another device finishes signing in (a right code resets the counter) while this password
+    // check is running, so there is no try left to give back.
+    const auth = app.get(AuthService);
+    const original = auth.verifyGated.bind(auth);
+    const spy = vi.spyOn(auth, 'verifyGated').mockImplementationOnce(async (password, hash) => {
+      const ok = await original(password, hash);
+      await prisma.user.update({ where: { id: user.id }, data: { failedLoginCount: 0 } });
+      return ok;
+    });
+    try {
+      const pending = await login(user.username).expect(200);
+      expect(pending.body.session.stage).toBe('mfa_verify');
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).failedLoginCount).toBe(
+      0,
+    );
   });
 
   it('tells the client when changes need the password again', async () => {

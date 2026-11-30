@@ -118,15 +118,16 @@ export class AuthService {
     const passwordHash = needsRehash(user.passwordHash, this.env.PASSWORD_HASH_COST)
       ? await hashPassword(password, this.env.PASSWORD_HASH_COST)
       : undefined;
+    // With a code still to come the counter is NOT reset (only a right code does that), or
+    // someone with the password could sign in again after every few wrong codes and guess
+    // forever. The right password itself does not use up a try either, so a person who gets
+    // both right is never locked out by their own earlier typos.
+    if (stage === 'MFA_VERIFY') await this.releaseAttempt(user.id);
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        // With a code still to come the counter is NOT reset (only a right code does that), or
-        // someone with the password could sign in again after every few wrong codes and guess
-        // forever. The right password itself does not use up a try either, so a person who gets
-        // both right is never locked out by their own earlier typos.
         ...(stage === 'MFA_VERIFY'
-          ? { failedLoginCount: { decrement: 1 } }
+          ? {}
           : { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now }),
         ...(passwordHash ? { passwordHash } : {}),
       },
@@ -170,6 +171,18 @@ export class AuthService {
          AND failed_login_count >= ${this.env.AUTH_MAX_FAILED_LOGINS}
          AND (locked_until IS NULL OR locked_until <= ${now})`;
     return null;
+  }
+
+  /**
+   * Give back a try that reserveAttempt counted, after a right password. Never below zero: a
+   * successful sign-in elsewhere (another device or tab) may have reset the counter meanwhile,
+   * and then there is nothing left to give back.
+   */
+  async releaseAttempt(userId: string): Promise<void> {
+    await this.prisma.user.updateMany({
+      where: { id: userId, failedLoginCount: { gt: 0 } },
+      data: { failedLoginCount: { decrement: 1 } },
+    });
   }
 
   /** A reserved attempt failed: lock the account when it used the last try. */
@@ -435,6 +448,33 @@ export class AuthService {
     return this.openSession(updated, session.client === 'MOBILE' ? 'mobile' : 'web', meta, {
       stage: session.stage === 'MFA_SETUP' ? 'MFA_SETUP' : 'FULL',
     });
+  }
+
+  /**
+   * Ask for the password again before a sensitive change. Counts on the shared attempt counter:
+   * wrong is 400, and when that was the last try the account locks and every session ends.
+   */
+  async confirmPassword(auth: Authenticated, password: string | undefined): Promise<void> {
+    const now = this.clock.now();
+    const reserved = await this.reserveAttempt(auth.user.id, now);
+    if (!reserved) {
+      await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      throw this.unauthenticated();
+    }
+    if (password && (await this.verifyGated(password, auth.user.passwordHash))) {
+      // Right: give back the try this check reserved (not a full reset of earlier failures).
+      await this.releaseAttempt(auth.user.id);
+      return;
+    }
+    if (await this.afterFailure(auth.user.id, reserved.failedLoginCount, now)) {
+      await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      throw this.unauthenticated();
+    }
+    throw apiError(
+      HttpStatus.BAD_REQUEST,
+      AUTH_ERROR_CODES.wrongCurrentPassword,
+      password ? 'Your password is not right.' : 'Enter your password to confirm this change.',
+    );
   }
 
   /** Sign out the session a token belongs to, if any (signing in over an old session). */

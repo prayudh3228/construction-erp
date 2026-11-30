@@ -91,6 +91,13 @@ A TypeScript monorepo (pnpm workspaces + Turborepo) with three apps and two pack
 - Codes: `totp.ts` (RFC 6238, tested against the RFC vectors); `secret-box.ts` (AES-256-GCM for secrets, HMAC for recovery codes). A matched code's step is claimed atomically (`totp_last_step`), so a code passes once even when sent twice at the same moment. Every code check reserves an attempt on the password lockout counter.
 - Web: `pendingStep(me)` sends a browser to `/two-factor`, `/change-password` or `/two-factor/setup` (in that order) before the app opens. The setup page draws the QR code locally (`qrcode`, SVG); recovery codes must be confirmed as saved. `/account/security` shows status, makes new recovery codes and switches two-factor off where allowed.
 
+## User administration (Phase 2c)
+
+- `/api/admin/users` (`apps/api/src/users`): list, create, edit, deactivate, reactivate, reset password, reset two-factor, unlock. Admin role only via `RolesGuard` + `@RequireRoles('admin')` (provisional until the Phase 3 permission matrix); runs after the global `AuthGuard`, so half-signed-in, must-change-password and deactivated users never reach it.
+- Guard rails: no actions on yourself that could lock you out; the last active Admin is protected inside the changing transaction (`SELECT ... FOR UPDATE` on active Admin rows); access-granting actions call `AuthService.confirmPassword` (shared lockout counter; a right password gives back only its own try). Deactivation and resets end the person's sessions in the same transaction as the change.
+- Every API answer carries `Cache-Control: no-store` (temporary passwords, secrets, business data).
+- Web: `/admin/users` (`UsersAdminPage`), reached from the Admin department page; `UsersClient` in `src/data/users.ts` (tests use `FakeUsers`).
+
 ## Seeds
 
 `apps/api/prisma/seed/seeds.ts` lists named seeds. The runner applies each one once, inside a transaction holding a Postgres advisory lock, and records it in `seed_runs`, so seeding is safe to repeat and safe when several API containers start together. Change demo data by adding a new seed, not by editing an applied one. The seed command refuses to run when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true`. Demo users (`0001-demo-users`) take their password from `DEMO_USER_PASSWORD`; `0002-demo-two-factor` turns on two-factor for demo.admin with `DEMO_TOTP_SECRET`.
