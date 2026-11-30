@@ -8,6 +8,7 @@ import { totpCode, totpStep } from '../src/auth/totp';
 import { loadEnv } from '../src/config/env';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { AuthService, type Authenticated } from '../src/auth/auth.service';
+import { RoleLoader } from '../src/auth/role-loader';
 import { UsersService, newTemporaryPassword } from '../src/users/users.service';
 import { FakeClock, createTestApp } from './app';
 
@@ -110,11 +111,12 @@ describe('temporary passwords', () => {
 });
 
 describe('who may manage users', () => {
-  it('only the Admin role, checked on the server for every route', async () => {
+  it('only roles with the users permission (Admin to change, Director to look), on every route', async () => {
     for (const role of ['director', 'finance', 'hr', 'site']) {
       const cookie = await signIn((await makeUser(role)).username);
       const api = as(cookie);
-      expect((await api.get('')).status).toBe(403);
+      // The Director may look at the user list (users: view) but changes nothing.
+      expect((await api.get('')).status).toBe(role === 'director' ? 200 : 403);
       expect(
         (
           await api.post('', {
@@ -376,7 +378,8 @@ describe('the company always keeps an active Admin', () => {
         expiresAt: new Date(clock.now().getTime() + 60_000),
       },
     });
-    return { user, session, freshFromPassword: false };
+    const resolved = await app.get(RoleLoader).load(role);
+    return { user, role: resolved, session, freshFromPassword: false };
   }
 
   it('the last active Admin cannot be deactivated', async () => {

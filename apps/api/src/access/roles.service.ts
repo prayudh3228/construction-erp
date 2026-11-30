@@ -1,0 +1,214 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ACCESS_ERROR_CODES,
+  type Grants,
+  type Role,
+  type RoleOption,
+  SYSTEM_ROLE_KEYS,
+  grantsToPairs,
+  hasGrant,
+  normalizeGrants,
+  pairsToGrants,
+  roleRuleProblems,
+  type createRoleRequestSchema,
+  type updateRoleRequestSchema,
+} from '@erp/shared';
+import { type z } from 'zod';
+import { type Authenticated, AuthService } from '../auth/auth.service';
+import { apiError } from '../common/api-error';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+type CreateRole = z.output<typeof createRoleRequestSchema>;
+type UpdateRole = z.output<typeof updateRoleRequestSchema>;
+
+const WITH_DETAILS = {
+  include: {
+    permissions: { select: { module: true, action: true } },
+    _count: { select: { users: { where: { status: 'ACTIVE' } } } },
+  },
+} as const;
+
+type RoleWithDetails = Prisma.RoleGetPayload<typeof WITH_DETAILS>;
+
+function present(row: RoleWithDetails): Role {
+  return {
+    key: row.key,
+    name: row.name,
+    description: row.description,
+    system: row.system,
+    allProjects: row.allProjects,
+    requiresMfa: row.requiresMfa,
+    grants: pairsToGrants(row.permissions),
+    userCount: row._count.users,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+function sameGrants(a: Grants, b: Grants): boolean {
+  return JSON.stringify(normalizeGrants(a)) === JSON.stringify(normalizeGrants(b));
+}
+
+/**
+ * Roles and what each may do. Every change that alters access asks for the actor's password
+ * again; guard rails (roleRuleProblems) keep the company able to manage access and keep two-factor
+ * on where the brief requires it. Recording who changed what (audit log) arrives in Phase 4.
+ */
+@Injectable()
+export class RolesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auth: AuthService,
+  ) {}
+
+  async list(): Promise<Role[]> {
+    const rows = await this.prisma.role.findMany(WITH_DETAILS);
+    return sortRoles(rows.map(present));
+  }
+
+  async options(): Promise<RoleOption[]> {
+    const rows = await this.prisma.role.findMany({
+      select: { key: true, name: true, system: true, allProjects: true, requiresMfa: true },
+    });
+    return sortRoles(rows);
+  }
+
+  async get(key: string): Promise<Role> {
+    const row = await this.prisma.role.findUnique({ where: { key }, ...WITH_DETAILS });
+    if (!row) throw roleNotFound();
+    return present(row);
+  }
+
+  private assertRules(key: string, role: Parameters<typeof roleRuleProblems>[1]): void {
+    const problems = roleRuleProblems(key, role);
+    if (problems.length) {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ACCESS_ERROR_CODES.invalidRole,
+        'This role breaks a rule.',
+        problems,
+      );
+    }
+  }
+
+  async create(actor: Authenticated, input: CreateRole): Promise<Role> {
+    this.assertRules(input.key, input);
+    await this.auth.confirmPassword(actor, input.password);
+    try {
+      await this.prisma.role.create({
+        data: {
+          key: input.key,
+          name: input.name,
+          description: input.description,
+          system: false,
+          allProjects: input.allProjects,
+          requiresMfa: input.requiresMfa,
+          permissions: { create: grantsToPairs(input.grants) },
+        },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ACCESS_ERROR_CODES.roleKeyTaken,
+          'A role with this key already exists.',
+        );
+      }
+      throw e;
+    }
+    return this.get(input.key);
+  }
+
+  async update(actor: Authenticated, key: string, input: UpdateRole): Promise<Role> {
+    const current = await this.get(key);
+    const next = {
+      grants: input.grants ?? current.grants,
+      allProjects: input.allProjects ?? current.allProjects,
+      requiresMfa: input.requiresMfa ?? current.requiresMfa,
+    };
+    const accessChange =
+      !sameGrants(next.grants, current.grants) ||
+      next.allProjects !== current.allProjects ||
+      next.requiresMfa !== current.requiresMfa;
+    if (accessChange) {
+      this.assertRules(key, next);
+      // Nobody removes their own ability to manage roles (they could not undo it).
+      if (actor.role.key === key && !hasGrant(next.grants, 'roles', 'edit')) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          ACCESS_ERROR_CODES.forbidden,
+          'You cannot take role management away from your own role. Ask another admin.',
+        );
+      }
+      await this.auth.confirmPassword(actor, input.password);
+    }
+    await this.prisma.$transaction(async (tx) => {
+      // One change to a role at a time, so two admins editing at once cannot mix their grants.
+      await tx.$queryRaw`SELECT key FROM roles WHERE key = ${key} FOR UPDATE`;
+      await tx.role.update({
+        where: { key },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.description !== undefined ? { description: input.description } : {}),
+          allProjects: next.allProjects,
+          requiresMfa: next.requiresMfa,
+        },
+      });
+      if (input.grants !== undefined) {
+        await tx.rolePermission.deleteMany({ where: { roleKey: key } });
+        await tx.rolePermission.createMany({
+          data: grantsToPairs(next.grants).map((p) => ({ roleKey: key, ...p })),
+        });
+      }
+    });
+    return this.get(key);
+  }
+
+  async delete(actor: Authenticated, key: string, password: string): Promise<void> {
+    const current = await this.get(key);
+    if (current.system) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ACCESS_ERROR_CODES.systemRole,
+        'Built-in roles cannot be deleted. You can change what they may do.',
+      );
+    }
+    await this.auth.confirmPassword(actor, password);
+    // Leavers keep their role for the record, so any user at all blocks deletion.
+    const holders = await this.prisma.user.count({ where: { roleKey: key } });
+    if (holders > 0) throw roleInUse(holders);
+    try {
+      await this.prisma.role.delete({ where: { key } });
+    } catch (e) {
+      // Someone was given the role in the meantime (the foreign key refuses).
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P2003', 'P2014'].includes(e.code)
+      ) {
+        throw roleInUse(1);
+      }
+      throw e;
+    }
+  }
+}
+
+/** Built-in roles in their usual order, then added roles by name. */
+function sortRoles<T extends { key: string; name: string; system: boolean }>(roles: T[]): T[] {
+  const rank = (r: T) => {
+    const i = (SYSTEM_ROLE_KEYS as readonly string[]).indexOf(r.key);
+    return r.system && i >= 0 ? i : SYSTEM_ROLE_KEYS.length;
+  };
+  return [...roles].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'en-IN'));
+}
+
+function roleNotFound() {
+  return apiError(HttpStatus.NOT_FOUND, ACCESS_ERROR_CODES.roleNotFound, 'There is no such role.');
+}
+
+function roleInUse(count: number) {
+  return apiError(
+    HttpStatus.CONFLICT,
+    ACCESS_ERROR_CODES.roleInUse,
+    `${count === 1 ? 'A user still has' : `${count} users still have`} this role (leavers included). Give them another role first.`,
+  );
+}

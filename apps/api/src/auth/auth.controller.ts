@@ -35,6 +35,7 @@ import { AttemptLimiter } from './attempt-limiter';
 import { tokenFromRequest } from './auth.guard';
 import { type Authenticated, AuthService, type RequestMeta } from './auth.service';
 import { clientKind } from './client-header.middleware';
+import { NoPermissionRequired } from './permissions';
 import {
   AllowDuringMfa,
   AllowWhilePasswordChangeRequired,
@@ -45,8 +46,10 @@ import { MfaService } from './mfa.service';
 
 const demoLoginSchema = z.object({ username: z.string().trim().min(1).max(120) });
 
+/** Everything here is about the signed-in user themselves, so no module permission applies. */
 @ApiTags('auth')
 @Controller('auth')
+@NoPermissionRequired()
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
@@ -138,7 +141,7 @@ export class AuthController {
   @ApiOperation({ summary: 'The signed-in user and when the session ends' })
   me(@CurrentAuth() auth: Authenticated): MeResponse {
     return {
-      user: this.auth.toAuthUser(auth.user),
+      user: this.auth.toAuthUser(auth.user, auth.role),
       session: this.auth.sessionInfo(auth.session, auth.freshFromPassword),
     };
   }
@@ -180,7 +183,7 @@ export class AuthController {
   @Get('mfa')
   @ApiOperation({ summary: 'Your two-factor status and how many recovery codes are left' })
   mfaStatus(@CurrentAuth() auth: Authenticated): Promise<MfaStatus> {
-    return this.mfa.status(auth.user);
+    return this.mfa.status(auth);
   }
 
   @Post('mfa/setup')
@@ -259,7 +262,7 @@ export class AuthController {
     const { code, password } = parseBody(mfaConfirmRequestSchema, body);
     const user = await this.throttled(req, () => this.mfa.disable(auth, code, password));
     return {
-      user: this.auth.toAuthUser(user),
+      user: this.auth.toAuthUser(user, auth.role),
       session: this.auth.sessionInfo(auth.session, auth.freshFromPassword),
     };
   }
@@ -270,7 +273,7 @@ export class AuthController {
     res: Response,
   ): LoginResponse {
     const body: LoginResponse = {
-      user: this.auth.toAuthUser(result.user),
+      user: this.auth.toAuthUser(result.user, result.role),
       session: this.auth.sessionInfo(result.session, result.freshFromPassword),
     };
     if (client === 'mobile') return { ...body, token: result.token };

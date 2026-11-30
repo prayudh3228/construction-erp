@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DEMO_ACCOUNTS, isDemoUsername } from '../demo/index.js';
 import { authUserSchema, loginRequestSchema } from './api.js';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, checkPassword } from './password-policy.js';
-import { ROLE_KEYS, roleRequiresMfa } from './roles.js';
+import { MFA_REQUIRED_ROLES, ROLE_KEYS } from './roles.js';
 
 describe('checkPassword', () => {
   it('accepts a long, unpredictable passphrase', () => {
@@ -53,7 +53,7 @@ describe('checkPassword', () => {
 
 describe('roles', () => {
   it('two-factor is required for Admin, Director and Finance only', () => {
-    expect(ROLE_KEYS.filter(roleRequiresMfa)).toEqual(['admin', 'director', 'finance']);
+    expect(MFA_REQUIRED_ROLES).toEqual(['admin', 'director', 'finance']);
   });
 });
 
@@ -78,13 +78,16 @@ describe('auth schemas', () => {
     });
   });
 
-  it('auth user rejects an unknown role', () => {
+  it('auth user rejects a malformed role key', () => {
     const user = {
       id: '0b9d7c1e-2f0a-4b8e-9a51-3d2c1b0a9f8e',
       username: 'a',
       displayName: 'A',
       email: null,
-      role: 'boss',
+      role: 'Boss Man!',
+      roleName: 'Boss',
+      access: { permissions: {}, allProjects: false, departments: [] },
+      mfa: { enabled: false, required: false },
       mustChangePassword: false,
     };
     expect(authUserSchema.safeParse(user).success).toBe(false);

@@ -10,3 +10,4 @@ export * from './auth/password-policy.js';
 export * from './auth/roles.js';
 export * from './auth/api.js';
 export * from './auth/admin.js';
+export * from './access/index.js';

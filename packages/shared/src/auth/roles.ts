@@ -1,40 +1,17 @@
-import { z } from 'zod';
+import { SYSTEM_ROLES, SYSTEM_ROLE_KEYS, type SystemRoleKey } from '../access/default-roles.js';
 
 /**
- * PROVISIONAL role keys (Phase 2). Phase 3 replaces this single field with the full role,
- * permission-level and project-assignment model; until then it decides only two things:
- * who must use two-factor sign-in, and who may manage users.
+ * Built-in role keys. Since Phase 3 roles live in the database (an Admin can add more and change
+ * what each may do); these are the ones seeded from `access/default-roles.ts`.
  */
-export const ROLE_KEYS = [
-  'admin',
-  'director',
-  'finance',
-  'hr',
-  'purchase',
-  'stores',
-  'planning',
-  'site',
-  'sales',
-] as const;
+export const ROLE_KEYS = SYSTEM_ROLE_KEYS;
 
-export const roleKeySchema = z.enum(ROLE_KEYS);
-export type RoleKey = z.infer<typeof roleKeySchema>;
+/** Display names of the built-in roles (demo sign-in list). Use the API's role name elsewhere. */
+export const ROLE_LABELS: Record<SystemRoleKey, string> = Object.fromEntries(
+  SYSTEM_ROLES.map((r) => [r.key, r.name]),
+) as Record<SystemRoleKey, string>;
 
-export const ROLE_LABELS: Record<RoleKey, string> = {
-  admin: 'Admin',
-  director: 'Director',
-  finance: 'Finance',
-  hr: 'HR',
-  purchase: 'Purchase',
-  stores: 'Stores',
-  planning: 'Planning',
-  site: 'Site',
-  sales: 'Sales',
-};
-
-/** The brief requires two-factor sign-in for these roles. Becomes a setting in Phase 4. */
-export const MFA_REQUIRED_ROLES: readonly RoleKey[] = ['admin', 'director', 'finance'];
-
-export function roleRequiresMfa(role: RoleKey): boolean {
-  return MFA_REQUIRED_ROLES.includes(role);
-}
+/** Built-in roles that require two-factor sign-in by default (the brief: Admin, Director, Finance). */
+export const MFA_REQUIRED_ROLES: readonly SystemRoleKey[] = SYSTEM_ROLES.filter(
+  (r) => r.requiresMfa,
+).map((r) => r.key);

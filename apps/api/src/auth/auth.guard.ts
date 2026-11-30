@@ -20,7 +20,7 @@ export function tokenFromRequest(req: AuthedRequest): unknown {
 
 /**
  * Global guard: every route requires a valid session unless @Public(). This is where leavers and
- * timed-out sessions are refused, on every request. Permissions per role come in Phase 3.
+ * timed-out sessions are refused, on every request. PermissionGuard then checks the role.
  */
 @Injectable()
 export class AuthGuard implements CanActivate {

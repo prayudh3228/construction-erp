@@ -1,4 +1,4 @@
-import { type RoleKey } from '../auth/roles.js';
+import { type SystemRoleKey } from '../access/default-roles.js';
 
 /**
  * FAKE demo accounts seeded into local databases. The API's demo sign-in (only when
@@ -7,7 +7,7 @@ import { type RoleKey } from '../auth/roles.js';
 export interface DemoAccount {
   username: string;
   displayName: string;
-  role: RoleKey;
+  role: SystemRoleKey;
 }
 
 export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
@@ -26,3 +26,18 @@ export function isDemoUsername(username: string): boolean {
   const u = username.trim().toLowerCase();
   return DEMO_ACCOUNTS.some((a) => a.username === u);
 }
+
+/**
+ * FAKE demo project assignments (project codes from DEMO_PROJECTS) for the seeded demo users.
+ * Admin and Director see every project through their role, so they need none.
+ */
+export const DEMO_PROJECT_ASSIGNMENTS: Readonly<Record<string, readonly string[]>> = {
+  'demo.finance': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004', 'PRJ-005', 'PRJ-006'],
+  'demo.hr': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004', 'PRJ-005', 'PRJ-006'],
+  'demo.purchase': ['PRJ-001', 'PRJ-002', 'PRJ-003'],
+  'demo.stores': ['PRJ-001', 'PRJ-003'],
+  'demo.planning': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004'],
+  'demo.site': ['PRJ-001', 'PRJ-003'],
+  'demo.sales': ['PRJ-002', 'PRJ-004', 'PRJ-006'],
+  'demo.newstarter': ['PRJ-003'],
+};

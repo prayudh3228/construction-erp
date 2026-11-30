@@ -31,32 +31,36 @@ enum UserStatus {
 
 /// A person who can sign in. Usernames and emails are stored lower-case.
 model User {
-  id                 String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  username           String     @unique
-  email              String?    @unique
-  displayName        String     @map("display_name")
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username           String              @unique
+  email              String?             @unique
+  displayName        String              @map("display_name")
   /// scrypt hash with its parameters ("scrypt$..."); never the password itself.
-  passwordHash       String     @map("password_hash")
-  /// PROVISIONAL (Phase 2): one role key. Phase 3 replaces it with roles and permissions.
-  roleKey            String     @map("role_key")
-  status             UserStatus @default(ACTIVE)
-  mustChangePassword Boolean    @default(false) @map("must_change_password")
-  passwordChangedAt  DateTime?  @map("password_changed_at") @db.Timestamptz(3)
-  failedLoginCount   Int        @default(0) @map("failed_login_count")
-  lockedUntil        DateTime?  @map("locked_until") @db.Timestamptz(3)
-  lastLoginAt        DateTime?  @map("last_login_at") @db.Timestamptz(3)
-  deactivatedAt      DateTime?  @map("deactivated_at") @db.Timestamptz(3)
+  passwordHash       String              @map("password_hash")
+  /// The user's one role (Phase 3). Decides permissions, project visibility and two-factor.
+  roleKey            String              @map("role_key")
+  role               Role                @relation(fields: [roleKey], references: [key], onUpdate: Cascade, onDelete: Restrict)
+  status             UserStatus          @default(ACTIVE)
+  mustChangePassword Boolean             @default(false) @map("must_change_password")
+  passwordChangedAt  DateTime?           @map("password_changed_at") @db.Timestamptz(3)
+  failedLoginCount   Int                 @default(0) @map("failed_login_count")
+  lockedUntil        DateTime?           @map("locked_until") @db.Timestamptz(3)
+  lastLoginAt        DateTime?           @map("last_login_at") @db.Timestamptz(3)
+  deactivatedAt      DateTime?           @map("deactivated_at") @db.Timestamptz(3)
   /// Active authenticator-app secret, encrypted (AES-256-GCM, "v1:..."); null while two-factor is off.
-  totpSecret         String?    @map("totp_secret")
+  totpSecret         String?             @map("totp_secret")
   /// When two-factor sign-in was switched on; null while it is off or still being set up.
-  totpEnabledAt      DateTime?  @map("totp_enabled_at") @db.Timestamptz(3)
+  totpEnabledAt      DateTime?           @map("totp_enabled_at") @db.Timestamptz(3)
   /// Last 30-second step whose code was accepted, so a code can never be used twice.
-  totpLastStep       Int?       @map("totp_last_step")
-  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt          DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  totpLastStep       Int?                @map("totp_last_step")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   sessions           Session[]
   recoveryCodes      RecoveryCode[]
+  projectAssignments ProjectAssignment[] @relation("assignedUser")
+  assignmentsMade    ProjectAssignment[] @relation("assignedBy")
 
+  @@index([roleKey])
   @@map("users")
 }
 
@@ -69,27 +73,27 @@ enum SessionClient {
 
 /// A signed-in device. The token itself is never stored, only its SHA-256 hash.
 model Session {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tokenHash     String        @unique @map("token_hash")
-  userId        String        @map("user_id") @db.Uuid
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  client        SessionClient
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tokenHash         String        @unique @map("token_hash")
+  userId            String        @map("user_id") @db.Uuid
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  client            SessionClient
   /// FULL, or a short-lived half-signed-in session that may only finish two-factor sign-in.
-  stage         SessionStage  @default(FULL)
+  stage             SessionStage  @default(FULL)
   /// Two-factor setup in progress on THIS session: the new secret, encrypted. Bound to the session
   /// so a secret seen by anyone else's session can never become the one that is confirmed.
-  totpPendingSecret String?   @map("totp_pending_secret")
+  totpPendingSecret String?       @map("totp_pending_secret")
   /// Opened by the local demo's one-click sign-in (which skips two-factor on purpose).
-  viaDemo       Boolean       @default(false) @map("via_demo")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  lastSeenAt    DateTime      @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  viaDemo           Boolean       @default(false) @map("via_demo")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt        DateTime      @default(now()) @map("last_seen_at") @db.Timestamptz(3)
   /// Hard end of the session, however active it is.
-  expiresAt     DateTime      @map("expires_at") @db.Timestamptz(3)
-  revokedAt     DateTime?     @map("revoked_at") @db.Timestamptz(3)
-  revokedReason String?       @map("revoked_reason")
-  userAgent     String?       @map("user_agent")
-  ipAddress     String?       @map("ip_address")
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  expiresAt         DateTime      @map("expires_at") @db.Timestamptz(3)
+  revokedAt         DateTime?     @map("revoked_at") @db.Timestamptz(3)
+  revokedReason     String?       @map("revoked_reason")
+  userAgent         String?       @map("user_agent")
+  ipAddress         String?       @map("ip_address")
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([userId])
   @@map("sessions")
@@ -114,4 +118,86 @@ model RecoveryCode {
 
   @@unique([userId, codeHash])
   @@map("recovery_codes")
+}
+
+/// A role: a named set of permissions (module x action) given to users. Built-in roles are created
+/// by the migration with the defaults from packages/shared/src/access/default-roles.ts; an Admin
+/// may change them or add roles. See docs/PERMISSIONS.md.
+model Role {
+  /// Lower-case key, never changed once created (users reference it).
+  key         String           @id
+  name        String
+  description String           @default("")
+  /// Built in: cannot be deleted.
+  system      Boolean          @default(false)
+  /// Sees every project without being assigned (Admin and Director by default).
+  allProjects Boolean          @default(false) @map("all_projects")
+  /// Users holding the role must use two-factor sign-in.
+  requiresMfa Boolean          @default(true) @map("requires_mfa")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  permissions RolePermission[]
+  users       User[]
+
+  @@map("roles")
+}
+
+/// One granted (module, action) pair of a role. Module and action keys come from
+/// packages/shared/src/access/modules.ts; anything not listed there is ignored when read.
+model RolePermission {
+  roleKey String @map("role_key")
+  role    Role   @relation(fields: [roleKey], references: [key], onDelete: Cascade, onUpdate: Cascade)
+  module  String
+  action  String
+
+  @@id([roleKey, module, action])
+  @@map("role_permissions")
+}
+
+enum ProjectType {
+  CONTRACT
+  DEVELOPMENT
+
+  @@map("project_type")
+}
+
+enum ProjectStatus {
+  PLANNED
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+
+  @@map("project_status")
+}
+
+/// PROVISIONAL minimal project (Phase 3, for project assignment). The project master in Phase 5
+/// adds dates, cost codes and the rest to this table; it does not replace it.
+model Project {
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String              @unique
+  name        String
+  type        ProjectType
+  status      ProjectStatus       @default(PLANNED)
+  city        String
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assignments ProjectAssignment[]
+
+  @@map("projects")
+}
+
+/// A user may work on a project. Roles with allProjects ignore this list (it is kept, so it applies
+/// again if their role changes).
+model ProjectAssignment {
+  userId       String   @map("user_id") @db.Uuid
+  user         User     @relation("assignedUser", fields: [userId], references: [id], onDelete: Cascade)
+  projectId    String   @map("project_id") @db.Uuid
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignedById String?  @map("assigned_by_id") @db.Uuid
+  assignedBy   User?    @relation("assignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([userId, projectId])
+  @@index([projectId])
+  @@map("project_assignments")
 }
