@@ -8,7 +8,7 @@ async function demoAdminPage(browser: Browser) {
   await page.goto('/login');
   await page.getByRole('combobox', { name: 'Other demo account' }).selectOption('demo.admin');
   await page.getByRole('button', { name: /as the selected demo account/ }).click();
-  await expect(page).toHaveURL('/dashboard');
+  await expect(page).toHaveURL('/dashboard', SLOW);
   return { context, page };
 }
 
@@ -32,7 +32,10 @@ test.describe('user administration against the real API', () => {
       .getByLabel(/Your password/)
       .fill(process.env.E2E_DEMO_PASSWORD ?? 'local-demo-only-2026');
     await add.getByRole('button', { name: /^Add/ }).click();
+    // Two production-cost password hashes (check the admin's, hash the temporary one) while other
+    // tests sign in too: on a small CI runner this takes seconds.
     const shown = admin.getByRole('dialog', { name: 'Temporary password for E2E Starter' });
+    await expect(shown).toBeVisible(SLOW);
     const temporary = (await shown.locator('code').textContent())!.trim();
     expect(temporary).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
     await shown.getByRole('button', { name: 'Done' }).click();
@@ -54,7 +57,7 @@ test.describe('user administration against the real API', () => {
     await confirm.getByRole('button', { name: 'Deactivate' }).click();
     await expect(
       admin.getByRole('row', { name: /E2E Starter/ }).getByText('Deactivated', { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible(SLOW);
 
     const me = await starter.request.get('/api/auth/me');
     expect(me.status()).toBe(401);
@@ -67,7 +70,7 @@ test.describe('user administration against the real API', () => {
     await page.goto('/login');
     await page.getByRole('combobox', { name: 'Other demo account' }).selectOption('demo.hr');
     await page.getByRole('button', { name: /as the selected demo account/ }).click();
-    await expect(page).toHaveURL('/dashboard');
+    await expect(page).toHaveURL('/dashboard', SLOW);
     await page.goto('/admin/users');
     await expect(page.getByText('Only Admins can manage users')).toBeVisible();
     const res = await page.request.get('/api/admin/users');

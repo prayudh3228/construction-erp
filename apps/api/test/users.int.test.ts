@@ -1,13 +1,13 @@
 import { type INestApplication } from '@nestjs/common';
 import { checkPassword } from '@erp/shared';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../src/auth/password-hasher';
 import { SecretBox } from '../src/auth/secret-box';
 import { totpCode, totpStep } from '../src/auth/totp';
 import { loadEnv } from '../src/config/env';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { type Authenticated } from '../src/auth/auth.service';
+import { AuthService, type Authenticated } from '../src/auth/auth.service';
 import { UsersService, newTemporaryPassword } from '../src/users/users.service';
 import { FakeClock, createTestApp } from './app';
 
@@ -242,6 +242,35 @@ describe('actions that grant access ask for the admin password', () => {
     expect(
       (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).failedLoginCount,
     ).toBe(2);
+  });
+
+  it('a sign-in elsewhere during the password check does not break it (counter never below zero)', async () => {
+    const admin = await makeUser('admin');
+    const api = as(await signIn(admin.username));
+    // While this check runs, the same admin signs in successfully on another device, which
+    // resets the counter to 0 before this check gives its try back.
+    const auth = app.get(AuthService);
+    const original = auth.verifyGated.bind(auth);
+    const spy = vi.spyOn(auth, 'verifyGated').mockImplementationOnce(async (password, hash) => {
+      const ok = await original(password, hash);
+      await prisma.user.update({ where: { id: admin.id }, data: { failedLoginCount: 0 } });
+      return ok;
+    });
+    try {
+      await api
+        .post('', {
+          username: `${PREFIX}race`,
+          displayName: 'Race',
+          role: 'site',
+          password: PASSWORD,
+        })
+        .expect(201);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).failedLoginCount,
+    ).toBe(0);
   });
 
   it('admin answers (with temporary passwords) are never cached', async () => {
