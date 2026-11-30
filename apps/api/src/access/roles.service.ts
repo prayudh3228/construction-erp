@@ -5,6 +5,7 @@ import {
   type Role,
   type RoleOption,
   SYSTEM_ROLE_KEYS,
+  addedGrants,
   grantsToPairs,
   hasGrant,
   normalizeGrants,
@@ -119,8 +120,12 @@ export class RolesService {
     return this.get(input.key);
   }
 
-  async update(actor: Authenticated, key: string, input: UpdateRole): Promise<Role> {
-    const current = await this.get(key);
+  /**
+   * The checks for an access change, given the role as it stands and the request. Run once before
+   * the password is asked (quick answers) and again under the row lock on the fresh row, so two
+   * admins editing at once can never combine into a role that breaks a rule.
+   */
+  private planUpdate(actor: Authenticated, key: string, current: Role, input: UpdateRole) {
     const next = {
       grants: input.grants ?? current.grants,
       allProjects: input.allProjects ?? current.allProjects,
@@ -132,32 +137,58 @@ export class RolesService {
       next.requiresMfa !== current.requiresMfa;
     if (accessChange) {
       this.assertRules(key, next);
-      // Nobody removes their own ability to manage roles (they could not undo it).
-      if (actor.role.key === key && !hasGrant(next.grants, 'roles', 'edit')) {
-        throw apiError(
-          HttpStatus.CONFLICT,
-          ACCESS_ERROR_CODES.forbidden,
-          'You cannot take role management away from your own role. Ask another admin.',
-        );
+      if (actor.role.key === key) {
+        // Nobody removes their own ability to manage roles (they could not undo it)...
+        if (!hasGrant(next.grants, 'roles', 'edit')) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ACCESS_ERROR_CODES.forbidden,
+            'You cannot take role management away from your own role. Ask another admin.',
+          );
+        }
+        // ...and nobody widens their own access: that takes a second person (so an Admin
+        // cannot quietly give themselves payroll).
+        if (
+          addedGrants(current.grants, next.grants).length ||
+          (next.allProjects && !current.allProjects)
+        ) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ACCESS_ERROR_CODES.forbidden,
+            'You cannot add access to your own role. Ask another admin to make this change.',
+          );
+        }
       }
-      await this.auth.confirmPassword(actor, input.password);
     }
+    return { next, accessChange };
+  }
+
+  async update(actor: Authenticated, key: string, input: UpdateRole): Promise<Role> {
+    const { accessChange } = this.planUpdate(actor, key, await this.get(key), input);
+    if (accessChange) await this.auth.confirmPassword(actor, input.password);
     await this.prisma.$transaction(async (tx) => {
-      // One change to a role at a time, so two admins editing at once cannot mix their grants.
+      // One change to a role at a time: lock the row, then decide on what is there now.
       await tx.$queryRaw`SELECT key FROM roles WHERE key = ${key} FOR UPDATE`;
+      const row = await tx.role.findUnique({ where: { key }, ...WITH_DETAILS });
+      if (!row) throw roleNotFound();
+      const fresh = this.planUpdate(actor, key, present(row), input);
+      if (fresh.accessChange && !accessChange) {
+        // Someone else changed the role meanwhile, so this edit now changes access too.
+        await this.auth.confirmPassword(actor, input.password);
+      }
       await tx.role.update({
         where: { key },
         data: {
           ...(input.name !== undefined ? { name: input.name } : {}),
           ...(input.description !== undefined ? { description: input.description } : {}),
-          allProjects: next.allProjects,
-          requiresMfa: next.requiresMfa,
+          ...(input.allProjects !== undefined ? { allProjects: input.allProjects } : {}),
+          ...(input.requiresMfa !== undefined ? { requiresMfa: input.requiresMfa } : {}),
         },
       });
       if (input.grants !== undefined) {
         await tx.rolePermission.deleteMany({ where: { roleKey: key } });
         await tx.rolePermission.createMany({
-          data: grantsToPairs(next.grants).map((p) => ({ roleKey: key, ...p })),
+          data: grantsToPairs(fresh.next.grants).map((p) => ({ roleKey: key, ...p })),
         });
       }
     });

@@ -39,8 +39,11 @@ export class UsersController {
   @Get(':id/projects')
   @RequirePermission('users', 'view')
   @ApiOperation({ summary: 'Projects assigned to a user' })
-  projects(@Param('id') id: string): Promise<UserProjectsResponse> {
-    return this.users.projects(id);
+  projects(
+    @CurrentAuth() actor: Authenticated,
+    @Param('id') id: string,
+  ): Promise<UserProjectsResponse> {
+    return this.users.projects(actor, id);
   }
 
   @Put(':id/projects')

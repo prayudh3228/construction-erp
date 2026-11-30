@@ -261,6 +261,65 @@ describe('project assignment', () => {
   });
 });
 
+describe('user desk limits', () => {
+  it('a user desk cannot take over accounts that manage access, or hand out such a role', async () => {
+    const [mine, theirs] = await makeProjects(2);
+    await prisma.role.create({
+      data: {
+        key: `${ROLE_PREFIX}user_desk`,
+        name: 'User desk',
+        requiresMfa: true,
+        permissions: {
+          create: [
+            { module: 'users', action: 'view' },
+            { module: 'users', action: 'create' },
+            { module: 'users', action: 'edit' },
+          ],
+        },
+      },
+    });
+    const desk = await makeUser(`${ROLE_PREFIX}user_desk`);
+    const admin = await makeUser('admin');
+    const site = await makeUser('site');
+    for (const [path, body] of [
+      [`/admin/users/${admin.id}/reset-password`, { password: PASSWORD }],
+      [`/admin/users/${admin.id}/reset-two-factor`, { password: PASSWORD }],
+      [`/admin/users/${admin.id}/deactivate`, {}],
+      [`/admin/users/${admin.id}/reactivate`, { password: PASSWORD }],
+    ] as const) {
+      const res = await as(desk).post(path, body);
+      expect(res.status, path).toBe(403);
+    }
+    const promote = await as(desk).patch(`/admin/users/${site.id}`, {
+      role: 'admin',
+      password: PASSWORD,
+    });
+    expect(promote.status).toBe(403);
+    const create = await as(desk).post('/admin/users', {
+      username: `${PREFIX}sneaky`,
+      displayName: 'Sneaky',
+      role: 'admin',
+      password: PASSWORD,
+    });
+    expect(create.status).toBe(403);
+    // Ordinary accounts are fine.
+    await as(desk)
+      .post(`/admin/users/${site.id}/reset-password`, { password: PASSWORD })
+      .expect(200);
+
+    // Reading someone's projects shows only the projects the desk can see itself.
+    await prisma.projectAssignment.createMany({
+      data: [
+        { userId: desk.id, projectId: mine!.id },
+        { userId: site.id, projectId: mine!.id },
+        { userId: site.id, projectId: theirs!.id },
+      ],
+    });
+    const read = await as(desk).get(`/admin/users/${site.id}/projects`).expect(200);
+    expect(read.body.projectIds).toEqual([mine!.id]);
+  });
+});
+
 describe('roles admin', () => {
   const customRole = (key = `${ROLE_PREFIX}site_lead`) => ({
     key,
@@ -425,6 +484,32 @@ describe('roles admin', () => {
       password: PASSWORD,
     });
     expect(res.status).toBe(409);
+  });
+
+  it('nobody adds access to their own role; another admin has to', async () => {
+    const admin = await makeUser('admin');
+    const res = await as(admin).patch('/admin/roles/admin', {
+      grants: { ...getSystemRole('admin').grants, payroll: ['view'] },
+      password: PASSWORD,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/own role/);
+    // Removing something from your own role (within the rules) is allowed.
+    const { audit_log: _a, ...fewer } = getSystemRole('admin').grants;
+    await as(admin).patch('/admin/roles/admin', { grants: fewer, password: PASSWORD }).expect(200);
+    await as(admin)
+      .patch('/admin/roles/admin', { grants: getSystemRole('admin').grants, password: PASSWORD })
+      .expect(409);
+    // Put it back as another admin would.
+    const other = await makeUser('director');
+    expect(other).toBeTruthy();
+    await prisma.rolePermission.createMany({
+      data: [
+        { roleKey: 'admin', module: 'audit_log', action: 'view' },
+        { roleKey: 'admin', module: 'audit_log', action: 'export' },
+      ],
+      skipDuplicates: true,
+    });
   });
 
   it('deletes only added roles that nobody holds, with the password', async () => {

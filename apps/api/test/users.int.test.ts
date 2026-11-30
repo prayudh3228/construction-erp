@@ -384,7 +384,16 @@ describe('the company always keeps an active Admin', () => {
 
   it('the last active Admin cannot be deactivated', async () => {
     await withOnlyOneAdmin(async (lone) => {
-      const actor = await actorWithRole('director');
+      // Someone who may manage access-managing accounts (as another Admin would), but is not an
+      // active Admin user themselves, so the lone Admin stays the only one.
+      const director = await actorWithRole('director');
+      const actor = {
+        ...director,
+        role: {
+          ...director.role,
+          grants: { ...director.role.grants, roles: ['view', 'edit'] as const },
+        },
+      };
       await expect(app.get(UsersService).deactivate(actor, lone.id)).rejects.toMatchObject({
         response: { code: 'LAST_ADMIN' },
       });
@@ -393,7 +402,16 @@ describe('the company always keeps an active Admin', () => {
 
   it('the last active Admin cannot be given another role', async () => {
     await withOnlyOneAdmin(async (lone) => {
-      const actor = await actorWithRole('director');
+      // Someone who may manage access-managing accounts (as another Admin would), but is not an
+      // active Admin user themselves, so the lone Admin stays the only one.
+      const director = await actorWithRole('director');
+      const actor = {
+        ...director,
+        role: {
+          ...director.role,
+          grants: { ...director.role.grants, roles: ['view', 'edit'] as const },
+        },
+      };
       await expect(
         app.get(UsersService).update(actor, lone.id, { role: 'site', password: PASSWORD }),
       ).rejects.toMatchObject({

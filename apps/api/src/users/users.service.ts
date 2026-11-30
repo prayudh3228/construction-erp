@@ -9,6 +9,9 @@ import {
   type UpdateUserRequest,
   type UserProjectsResponse,
   checkPassword,
+  grantsAccessAdmin,
+  hasGrant,
+  pairsToGrants,
 } from '@erp/shared';
 import { randomInt } from 'node:crypto';
 import { ProjectAccessService } from '../access/project-access.service';
@@ -101,7 +104,7 @@ export class UsersService {
   }
 
   private async find(id: string): Promise<User> {
-    const user = /^[0-9a-f-]{36}$/i.test(id)
+    const user = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
       ? await this.prisma.user.findUnique({ where: { id } })
       : null;
     if (!user) {
@@ -112,6 +115,26 @@ export class UsersService {
       );
     }
     return user;
+  }
+
+  /**
+   * Accounts whose role can manage users or roles, and giving such a role, are for people who can
+   * manage roles themselves. Otherwise a "user desk" role could reset an Admin's password and
+   * two-factor and sign in as that Admin.
+   */
+  private async assertMayHandleRole(actor: Authenticated, roleKey: string): Promise<void> {
+    if (hasGrant(actor.role.grants, 'roles', 'edit')) return;
+    const perms = await this.prisma.rolePermission.findMany({
+      where: { roleKey },
+      select: { module: true, action: true },
+    });
+    if (grantsAccessAdmin(pairsToGrants(perms))) {
+      throw apiError(
+        HttpStatus.FORBIDDEN,
+        ACCESS_ERROR_CODES.forbidden,
+        'Only someone who can manage roles may change accounts that manage access.',
+      );
+    }
   }
 
   private notOnYourself(actor: Authenticated, target: User, what: string): void {
@@ -149,6 +172,14 @@ export class UsersService {
 
   /** Unique username/email clashes come back from the database as readable errors. */
   private translateUnique(error: unknown): never {
+    // The role was deleted between the check and the write (foreign key).
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        ACCESS_ERROR_CODES.roleNotFound,
+        'There is no such role.',
+      );
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const target = JSON.stringify(error.meta ?? {});
       if (target.includes('email')) {
@@ -169,6 +200,7 @@ export class UsersService {
 
   async create(actor: Authenticated, input: CreateUserRequest): Promise<TemporaryPasswordResponse> {
     await this.assertRoleExists(input.role);
+    await this.assertMayHandleRole(actor, input.role);
     await this.auth.confirmPassword(actor, input.password);
     const temporaryPassword = newTemporaryPassword(input.username);
     try {
@@ -194,12 +226,24 @@ export class UsersService {
     if (roleChange) {
       this.notOnYourself(actor, target, 'change the role of');
       await this.assertRoleExists(input.role as string);
+      await this.assertMayHandleRole(actor, target.roleKey);
+      await this.assertMayHandleRole(actor, input.role as string);
       // A new role changes what the person may do: the admin confirms with their password.
       await this.auth.confirmPassword(actor, input.password);
     }
     try {
       const user = await this.prisma.$transaction(async (tx) => {
-        if (roleChange) await this.assertNotLastAdmin(tx, target.id, 'change the role of');
+        // Decide on the row as it is now (locked), not as it was read before the password check.
+        await tx.$queryRaw`SELECT id FROM users WHERE id = ${target.id}::uuid FOR UPDATE`;
+        const now = await tx.user.findUniqueOrThrow({ where: { id: target.id } });
+        if (input.role !== undefined && input.role !== now.roleKey) {
+          if (!roleChange) {
+            this.notOnYourself(actor, now, 'change the role of');
+            await this.auth.confirmPassword(actor, input.password);
+          }
+          await this.assertMayHandleRole(actor, now.roleKey);
+          await this.assertNotLastAdmin(tx, target.id, 'change the role of');
+        }
         return tx.user.update({
           where: { id: target.id },
           data: {
@@ -222,6 +266,7 @@ export class UsersService {
   async deactivate(actor: Authenticated, id: string): Promise<AdminUser> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'deactivate');
+    await this.assertMayHandleRole(actor, target.roleKey);
     const now = this.clock.now();
     const user = await this.prisma.$transaction(async (tx) => {
       await this.assertNotLastAdmin(tx, target.id, 'deactivate');
@@ -246,6 +291,7 @@ export class UsersService {
     password: string,
   ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
+    await this.assertMayHandleRole(actor, target.roleKey);
     await this.auth.confirmPassword(actor, password);
     if (target.status === 'ACTIVE') {
       throw apiError(HttpStatus.CONFLICT, 'ALREADY_ACTIVE', 'This user is already active.');
@@ -277,6 +323,7 @@ export class UsersService {
   ): Promise<TemporaryPasswordResponse> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset the password of');
+    await this.assertMayHandleRole(actor, target.roleKey);
     if (target.status !== 'ACTIVE') {
       throw apiError(
         HttpStatus.CONFLICT,
@@ -315,6 +362,7 @@ export class UsersService {
   async resetTwoFactor(actor: Authenticated, id: string, password: string): Promise<AdminUser> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'reset two-factor for');
+    await this.assertMayHandleRole(actor, target.roleKey);
     await this.auth.confirmPassword(actor, password);
     const now = this.clock.now();
     // Two-factor removed and every session ended together, or not at all.
@@ -343,7 +391,7 @@ export class UsersService {
   }
 
   /** Projects assigned to a user (Admin > Users > Projects). */
-  async projects(id: string): Promise<UserProjectsResponse> {
+  async projects(actor: Authenticated, id: string): Promise<UserProjectsResponse> {
     const target = await this.find(id);
     const [role, rows] = await Promise.all([
       this.prisma.role.findUnique({
@@ -351,7 +399,8 @@ export class UsersService {
         select: { allProjects: true },
       }),
       this.prisma.projectAssignment.findMany({
-        where: { userId: target.id },
+        // Only projects the asker can see themselves: the rest are not revealed.
+        where: { userId: target.id, project: this.projectAccess.projectWhere(actor) },
         select: { projectId: true },
         orderBy: { project: { code: 'asc' } },
       }),
@@ -375,6 +424,8 @@ export class UsersService {
   ): Promise<UserProjectsResponse> {
     const target = await this.find(id);
     this.notOnYourself(actor, target, 'change the projects of');
+    // Password first, so project ids cannot be probed without it.
+    await this.auth.confirmPassword(actor, input.password);
     const wanted = [...new Set(input.projectIds)];
     const visible = await this.prisma.project.findMany({
       where: this.projectAccess.projectWhere(actor),
@@ -390,7 +441,6 @@ export class UsersService {
         unknown.map((p) => `projectIds: ${p.slice(0, 64)}`),
       );
     }
-    await this.auth.confirmPassword(actor, input.password);
     await this.prisma.$transaction(async (tx) => {
       await tx.projectAssignment.deleteMany({
         where: { userId: target.id, projectId: { in: [...visibleIds], notIn: wanted } },
@@ -404,6 +454,6 @@ export class UsersService {
         skipDuplicates: true,
       });
     });
-    return this.projects(target.id);
+    return this.projects(actor, target.id);
   }
 }
