@@ -64,7 +64,9 @@ async function downloadCsv(filters: AuditFilters): Promise<void> {
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'audit-log.csv';
+  // The server names the file with today's date (audit-log-2026-11-30.csv).
+  const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
+  link.download = named ?? 'audit-log.csv';
   document.body.append(link);
   link.click();
   link.remove();

@@ -4,11 +4,21 @@ A fresh session should be able to resume from this file alone.
 
 ## Status
 
-- **Current phase:** 3 (Roles and permissions), built as one whole phase, waiting for its pull request to be reviewed and merged. 2a to 2d are merged (PRs #4 to #7).
-- From Phase 3 on, each phase is built whole (no 3a/3b splits), on its own branch with one PR.
-- **Next:** Phase 4 (Audit log and settings). Do not start it without approval.
+- **Current phase:** 4 (Audit log and settings), built as one whole phase, waiting for its pull request to be reviewed and merged. Phase 3 is merged (PR #8).
+- From Phase 3 on, each phase is built whole (no sub-phases), on its own branch with one PR.
+- **Next:** Phase 5 (Project master and cost codes). Do not start it without approval. Q1 should be answered before Phase 5.
 
 ## Done
+
+### Phase 4: Audit log and settings (30-11-2026)
+
+- Shared (`packages/shared/src/audit`, `src/settings`, `src/csv.ts`): audit actions, areas and the `AUDIT_EVENTS` catalogue; company profile rules (Indian states, GSTIN check character, PAN/TAN/CIN/PIN); branding logo checks (magic bytes, SVG denylist); 17 numbering series with `{FY}`, `{FYS}`, `{PROJECT}`, `{SEQ:n}` tokens and the 16-character GST limit; the approval rules engine (`approvalRoute`, `approvalState`, `approvalRefusal`, `versionOn`) with 8 subjects and demo default limits (A77, Q6); session timeout limits.
+- API: append-only `audit_events` (trigger refuses UPDATE/DELETE/TRUNCATE; `seq` gives order) written in the same transaction as every user, role and settings change, plus sign-in events; actor and device from a request context (AsyncLocalStorage). `/api/admin/audit` (filters, cursor paging), `/export` (CSV with BOM and formula-injection guard, itself recorded), `/:id`. Settings: `/api/admin/settings/company|branding|security`, `/api/admin/settings/numbering` (`PATCH :key`), `/api/admin/settings/approvals` (check, add, edit and delete future versions). Public `/api/branding` and `/api/branding/logo` (sandboxed, nosniff). Session timeouts from settings override the env defaults (`SessionPolicy`, applied to open sessions). `NumberingService.next(tx, key, {date, projectId})` and `ApprovalRulesService` are exported for later phases.
+- Web (built by a Sonnet sub-agent to a spec, checked here): Company settings (`/admin/settings`: profile, branding, numbering, approval limits with "try an amount", sign-in timeouts) and Audit log (`/admin/audit`: filters, detail, CSV export). Sign-in page and shell use the branding.
+- Mobile: company and product name from `/api/branding`.
+- Seeds: `0005-demo-company` (fake profile, no tax numbers). The migration inserts the default numbering series and approval limits.
+- Fresh-eyes review (Sonnet): no high-severity issue. Fixed: absolute timeout applied to open sessions; removing Approve from a role named in limits is refused; numbering exhaustion gives a clear 409; first-save race; stale policy reload; more SVG tricks; bad cursor gives 400; approval start date cannot leave days uncovered. Documented: the database owner could drop the append-only trigger (separate app account in Phase 34); sign-in events are written just after the change (A69); back-dated documents (A76).
+- Runs: clean-database full run (`pnpm test:clean`) passed: 253 shared, 39 API unit, 73 mobile, 234 web, 163 API integration. E2E (31) passed twice against a local stack.
 
 ### Phase 3: Roles and permissions (30-11-2026)
 
@@ -105,6 +115,12 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Gotchas
 
+- Every change worth auditing calls `AuditService.record({...}, tx)` INSIDE the same transaction, so a rollback leaves no event. Add new event keys to `AUDIT_EVENTS` in `packages/shared/src/audit/audit.ts` (keys never change once used). Secret-looking fields are scrubbed, but don't pass them anyway.
+- Document numbers: call `NumberingService.next(tx, key, { date, projectId })` inside the document's save transaction; never number outside it. New document type: add it to `DOCUMENT_TYPES` and a migration row in `number_series`.
+- Approvals: use `ApprovalRulesService` (route for an amount and date, `assertMayApprove`, which also checks the role's approve grant). Store the version id used at submit. New subject: `APPROVAL_SUBJECTS` plus a migration.
+- `SessionPolicy` caches timeouts for 30 s; tests that change them call `ensureFresh(true)` when restoring.
+- `BrandingController` is the one public controller allowed by the permission matrix test (exactly its two routes).
+- JSON body limit is 400 kb (logo uploads as data URLs).
 - Every non-public route needs `@RequirePermission(module, action)` or `@NoPermissionRequired()` (self-service routes); a route with neither answers 403, and `permissions-matrix.int.test.ts` fails. Add each new guarded route to `EXPECTED_ROUTE_PERMISSIONS` in that test. Project-owned queries use `ProjectAccessService.projectWhere/recordWhere`; single records `assertVisible` (404, never 403). Every `/api` answer is `Cache-Control: no-store`.
 - Changing default role permissions: edit `packages/shared/src/access/default-roles.ts`, run `pnpm --filter @erp/shared permissions:doc`, and add a NEW migration for existing databases (the Phase 3 migration inserted the defaults once).
 - New module: add it to `MODULES` in `packages/shared/src/access/modules.ts` (the matrix test and doc pick it up).
@@ -152,6 +168,7 @@ pnpm --filter @erp/api db:migrate  # create a migration after schema changes
 
 ## Decisions log
 
+- 30-11-2026: Phase 4 built whole. Audit log append-only by trigger (A69); demo approval limits pending the company (A77, Q6); numbering defaults pending current formats (A75, Q7); timeouts as settings overriding env defaults (A72).
 - 30-11-2026: Phase 3 built whole (owner's rule from now on). Default matrix built from the brief's principles (A57, Q5); one role per user (A58); minimal projects table now (A66); nobody widens their own role (A63).
 - 30-11-2026: Phase 2d: two-factor setup only on the web (A54); phone opens offline from the saved profile, rechecked online (A55).
 - 28-11-2026: Phase 2c split into 2c (user admin) and 2d (phone sign-in). Admin-only user management (A49); admin password for access-granting actions (A52).
