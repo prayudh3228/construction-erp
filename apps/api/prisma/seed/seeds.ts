@@ -1,4 +1,5 @@
 import { type PrismaClient } from '../../src/generated/prisma/client';
+import { demoCompanySeed } from './demo-company';
 import { demoTwoFactorRekeySeed, demoTwoFactorSeed } from './demo-two-factor';
 import { demoProjectsSeed } from './demo-projects';
 import { demoUsersSeed } from './demo-users';
@@ -28,4 +29,5 @@ export const seeds: Seed[] = [
   demoTwoFactorSeed(),
   demoTwoFactorRekeySeed(),
   demoProjectsSeed(),
+  demoCompanySeed(),
 ];

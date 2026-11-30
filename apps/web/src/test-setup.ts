@@ -3,8 +3,11 @@ import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { resetApiActivity } from './api/client';
 import { demoProjectsSource, setProjectsSource } from './data/projects';
+import { resetFakeAudit } from './test/fake-audit';
 import { resetFakeAuth } from './test/fake-auth';
+import { resetFakeBranding } from './test/fake-branding';
 import { resetFakeRoles } from './test/fake-roles';
+import { resetFakeSettings } from './test/fake-settings';
 import { resetFakeUsers } from './test/fake-users';
 
 // jsdom lacks a few browser APIs that Radix UI and cmdk call.
@@ -37,6 +40,9 @@ beforeEach(() => {
   resetFakeAuth();
   resetFakeUsers();
   resetFakeRoles();
+  resetFakeSettings();
+  resetFakeAudit();
+  resetFakeBranding();
   resetApiActivity();
 });
 

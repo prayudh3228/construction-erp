@@ -1,8 +1,8 @@
-import { defaultBranding } from '@erp/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useBranding } from '@/data/branding';
 import { colors, radii, space } from '@/theme';
 import { AppText, LoadingState } from './ui';
 
@@ -16,7 +16,7 @@ export function AuthScreen({
   subtitle?: string;
   children: ReactNode;
 }) {
-  const branding = defaultBranding;
+  const branding = useBranding();
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView

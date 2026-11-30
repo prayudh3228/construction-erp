@@ -11,3 +11,6 @@ export * from './auth/roles.js';
 export * from './auth/api.js';
 export * from './auth/admin.js';
 export * from './access/index.js';
+export * from './settings/index.js';
+export * from './audit/audit.js';
+export * from './csv.js';

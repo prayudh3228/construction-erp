@@ -1,14 +1,16 @@
-import { defaultBranding, visibleDepartments } from '@erp/shared';
+import { visibleDepartments } from '@erp/shared';
 import Constants from 'expo-constants';
 import { StyleSheet, View } from 'react-native';
 import { Screen } from '@/components/Screen';
 import { AppText, Badge, Button, Card } from '@/components/ui';
+import { useBranding } from '@/data/branding';
 import { isDemoMode } from '@/lib/demo';
 import { signOut, useSession } from '@/state/session';
 import { colors, space } from '@/theme';
 
 export default function MoreScreen() {
   const session = useSession();
+  const branding = useBranding();
   if (!session) return null;
   const departments = visibleDepartments(session.access);
 
@@ -43,7 +45,7 @@ export default function MoreScreen() {
 
       <View style={styles.section}>
         <AppText variant="caption">
-          {defaultBranding.productName} · version {Constants.expoConfig?.version ?? 'unknown'}
+          {branding.productName} · version {Constants.expoConfig?.version ?? 'unknown'}
         </AppText>
         <Button
           label="Sign out"

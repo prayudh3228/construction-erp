@@ -115,7 +115,36 @@ function DepartmentView({ department }: { department: Department }) {
             </CardContent>
           </Card>
         )}
-        <p className="text-sm text-muted-foreground">Company settings arrive in Phase 4.</p>
+        {session?.can('settings', 'view') && (
+          <Card aria-labelledby="settings-heading">
+            <CardHeader>
+              <CardTitle id="settings-heading">Company settings</CardTitle>
+              <CardDescription>
+                Company details, branding, document numbering, approval limits and sign-in rules.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link to="/admin/settings">Company settings</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+        {session?.can('audit_log', 'view') && (
+          <Card aria-labelledby="audit-heading">
+            <CardHeader>
+              <CardTitle id="audit-heading">Audit log</CardTitle>
+              <CardDescription>
+                See who viewed, created, changed, approved or exported what, and when.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild>
+                <Link to="/admin/audit">Audit log</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        )}
       </div>
     );
   }

@@ -10,6 +10,7 @@ import {
   userAccessFor,
 } from '@erp/shared';
 import { isDemoUsername } from '@erp/shared/demo';
+import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import { ENV } from '../config/config.module';
 import { type Env } from '../config/env';
@@ -19,6 +20,7 @@ import { HashGate } from './attempt-limiter';
 import { CLOCK, type Clock } from './clock';
 import { hashPassword, needsRehash, verifyPassword } from './password-hasher';
 import { ROLE_WITH_PERMISSIONS, type ResolvedRole, RoleLoader, resolveRole } from './role-loader';
+import { SessionPolicy } from './session-policy';
 import { hashSessionToken, looksLikeSessionToken, newSessionToken } from './session-token';
 
 export interface RequestMeta {
@@ -67,20 +69,21 @@ export class AuthService {
     @Inject(ENV) private readonly env: Env,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly roles: RoleLoader,
+    private readonly policy: SessionPolicy,
+    private readonly audit: AuditService,
   ) {
     this.dummyHash = hashPassword(newSessionToken(), env.PASSWORD_HASH_COST);
   }
 
+  /** Timeouts come from company settings, else the environment (SessionPolicy, A72). */
   idleTimeoutMs(client: Session['client']): number {
-    return client === 'MOBILE'
-      ? this.env.AUTH_MOBILE_IDLE_TIMEOUT_HOURS * HOUR
-      : this.env.AUTH_IDLE_TIMEOUT_MINUTES * MINUTE;
+    const t = this.policy.current();
+    return client === 'MOBILE' ? t.mobileIdleHours * HOUR : t.webIdleMinutes * MINUTE;
   }
 
   absoluteTimeoutMs(client: Session['client']): number {
-    return client === 'MOBILE'
-      ? this.env.AUTH_MOBILE_ABSOLUTE_TIMEOUT_DAYS * DAY
-      : this.env.AUTH_ABSOLUTE_TIMEOUT_HOURS * HOUR;
+    const t = this.policy.current();
+    return client === 'MOBILE' ? t.mobileAbsoluteDays * DAY : t.webAbsoluteHours * HOUR;
   }
 
   /**
@@ -106,16 +109,22 @@ export class AuthService {
     const reserved = await this.reserveAttempt(user?.id ?? UNKNOWN_USER_ID, now);
     if (!user || !reserved) {
       await this.verifyGated(password, await this.dummyHash);
+      await this.recordFailedSignIn(user, user ? 'locked' : 'unknown_account', client);
       throw this.signInFailed();
     }
 
     const valid = await this.verifyGated(password, user.passwordHash);
     if (!valid) {
-      await this.afterFailure(user.id, reserved.failedLoginCount, now);
+      const locked = await this.afterFailure(user.id, reserved.failedLoginCount, now);
+      await this.recordFailedSignIn(user, 'wrong_password', client);
+      if (locked) await this.recordLockout(user);
       throw this.signInFailed();
     }
     // Checked after the password, so a leaver's account answers exactly like a wrong password.
-    if (user.status !== 'ACTIVE') throw this.signInFailed();
+    if (user.status !== 'ACTIVE') {
+      await this.recordFailedSignIn(user, 'deactivated', client);
+      throw this.signInFailed();
+    }
 
     const stage = await this.stageAfterPassword(user);
     const passwordHash = needsRehash(user.passwordHash, this.env.PASSWORD_HASH_COST)
@@ -135,7 +144,57 @@ export class AuthService {
         ...(passwordHash ? { passwordHash } : {}),
       },
     });
-    return this.openSession(updated, client, meta, { stage });
+    const opened = await this.openSession(updated, client, meta, { stage });
+    await this.audit.record({
+      event: 'auth.signed_in',
+      area: 'auth',
+      actor: opened,
+      summary:
+        stage === 'FULL'
+          ? `Signed in on the ${client === 'mobile' ? 'phone app' : 'web'}`
+          : stage === 'MFA_VERIFY'
+            ? 'Password accepted; two-factor code still to enter'
+            : 'Password accepted; two-factor setup still to do',
+      details: { client, stage: STAGE_NAMES[stage] },
+    });
+    return opened;
+  }
+
+  /** A failed sign-in. Unknown usernames are recorded without the name typed (it may be a password). */
+  private async recordFailedSignIn(
+    user: User | null,
+    reason: 'unknown_account' | 'locked' | 'wrong_password' | 'deactivated',
+    client: ClientKind,
+  ): Promise<void> {
+    const words = {
+      unknown_account: 'Sign-in failed: no account with that username',
+      locked: 'Sign-in refused: the account is locked after failed tries',
+      wrong_password: 'Sign-in failed: wrong password',
+      deactivated: 'Sign-in refused: the account is deactivated',
+    } as const;
+    await this.audit.record({
+      event: 'auth.sign_in_failed',
+      area: 'auth',
+      actor: user,
+      ...(user ? { entityType: 'user', entityId: user.id, entityLabel: user.username } : {}),
+      summary: words[reason],
+      details: { reason, client },
+    });
+  }
+
+  /** The account just ran out of tries and is locked for a while. */
+  async recordLockout(
+    user: Pick<User, 'id' | 'username' | 'displayName' | 'roleKey'>,
+  ): Promise<void> {
+    await this.audit.record({
+      event: 'auth.account_locked',
+      area: 'auth',
+      actor: user,
+      entityType: 'user',
+      entityId: user.id,
+      entityLabel: user.username,
+      summary: `Account locked for ${this.env.AUTH_LOCKOUT_MINUTES} minutes after too many failed tries`,
+    });
   }
 
   /**
@@ -240,7 +299,15 @@ export class AuthService {
       where: { id: user.id },
       data: { lastLoginAt: this.clock.now() },
     });
-    return this.openSession(updated, client, meta, { viaDemo: true });
+    const opened = await this.openSession(updated, client, meta, { viaDemo: true });
+    await this.audit.record({
+      event: 'auth.signed_in',
+      area: 'auth',
+      actor: opened,
+      summary: 'Signed in with the demo one-click sign-in',
+      details: { client, stage: 'full', viaDemo: true },
+    });
+    return opened;
   }
 
   signInFailed() {
@@ -259,6 +326,7 @@ export class AuthService {
   ): Promise<Authenticated & { token: string }> {
     const token = newSessionToken();
     const client = kind === 'mobile' ? 'MOBILE' : 'WEB';
+    await this.policy.ensureFresh();
     const now = this.clock.now();
     const lifetime =
       stage === 'FULL'
@@ -288,6 +356,7 @@ export class AuthService {
    */
   async authenticate(token: unknown): Promise<Authenticated> {
     if (!looksLikeSessionToken(token)) throw this.unauthenticated();
+    await this.policy.ensureFresh();
     const now = this.clock.now();
     const found = await this.prisma.session.findUnique({
       where: { tokenHash: hashSessionToken(token) },
@@ -317,12 +386,20 @@ export class AuthService {
     }
 
     const idleEnd = session.lastSeenAt.getTime() + this.idleTimeoutMs(session.client);
-    if (session.expiresAt <= now || idleEnd <= now.getTime()) {
+    // The absolute limit in force now also applies to sessions opened before it was lowered.
+    const absoluteEnd =
+      session.stage === 'FULL'
+        ? Math.min(
+            session.expiresAt.getTime(),
+            session.createdAt.getTime() + this.absoluteTimeoutMs(session.client),
+          )
+        : session.expiresAt.getTime();
+    if (absoluteEnd <= now.getTime() || idleEnd <= now.getTime()) {
       await this.prisma.session.updateMany({
         where: { id: session.id, revokedAt: null },
         data: {
           revokedAt: now,
-          revokedReason: session.expiresAt <= now ? 'expired' : 'idle_timeout',
+          revokedReason: absoluteEnd <= now.getTime() ? 'expired' : 'idle_timeout',
         },
       });
       throw apiError(
@@ -354,10 +431,24 @@ export class AuthService {
     return apiError(HttpStatus.UNAUTHORIZED, AUTH_ERROR_CODES.unauthenticated, 'Please sign in.');
   }
 
-  async logout(sessionId: string): Promise<void> {
+  /** End one session without a sign-out record (moving from half to fully signed in). */
+  async endSession(sessionId: string, reason: string): Promise<void> {
     await this.prisma.session.updateMany({
       where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: this.clock.now(), revokedReason: reason },
+    });
+  }
+
+  async logout(auth: Authenticated): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { id: auth.session.id, revokedAt: null },
       data: { revokedAt: this.clock.now(), revokedReason: 'signed_out' },
+    });
+    await this.audit.record({
+      event: 'auth.signed_out',
+      area: 'auth',
+      actor: auth,
+      summary: `Signed out on the ${auth.session.client === 'MOBILE' ? 'phone app' : 'web'}`,
     });
   }
 
@@ -412,6 +503,7 @@ export class AuthService {
     if (!(await this.verifyGated(currentPassword, user.passwordHash))) {
       if (await this.afterFailure(user.id, reserved.failedLoginCount, now)) {
         await this.revokeAllSessions(user.id, 'too_many_attempts');
+        await this.recordLockout(user);
         throw this.unauthenticated();
       }
       throw apiError(
@@ -447,6 +539,17 @@ export class AuthService {
     // Every device signed in as this person (another browser, a lost phone, this one) is signed
     // out; this device continues on a brand-new session.
     await this.revokeAllSessions(user.id, 'password_changed');
+    await this.audit.record({
+      event: 'auth.password_changed',
+      area: 'auth',
+      actor: auth,
+      entityType: 'user',
+      entityId: user.id,
+      entityLabel: user.username,
+      summary: user.mustChangePassword
+        ? 'Replaced the temporary password; every other session ended'
+        : 'Changed own password; every other session ended',
+    });
     // A new starter changes the temporary password first, then sets up two-factor on the new
     // session (so whoever issued the temporary password cannot enrol their own phone).
     return this.openSession(updated, session.client === 'MOBILE' ? 'mobile' : 'web', meta, {
@@ -472,6 +575,7 @@ export class AuthService {
     }
     if (await this.afterFailure(auth.user.id, reserved.failedLoginCount, now)) {
       await this.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      await this.recordLockout(auth.user);
       throw this.unauthenticated();
     }
     throw apiError(

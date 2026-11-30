@@ -5,6 +5,7 @@ import { type NestExpressApplication } from '@nestjs/platform-express';
 import { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { clientHeaderMiddleware } from './auth/client-header.middleware';
+import { requestContextMiddleware } from './common/request-context';
 import { ENV } from './config/config.module';
 import { type Env } from './config/env';
 
@@ -15,7 +16,10 @@ export function configureApp(app: INestApplication): void {
   const env = app.get<Env>(ENV);
   app.setGlobalPrefix(API_PREFIX);
   if (env.TRUST_PROXY) (app as NestExpressApplication).set('trust proxy', 1);
+  // Room for a 256 KB logo sent as a data URL (base64 adds a third); everything else is small.
+  (app as NestExpressApplication).useBodyParser('json', { limit: '400kb' });
   app.use(helmet());
+  app.use(requestContextMiddleware);
   app.use(cookieParser());
   app.use(clientHeaderMiddleware);
   // API answers can carry tokens, secrets, temporary passwords and business data: never cache.
