@@ -27,6 +27,10 @@ test.describe('user administration against the real API', () => {
     const add = admin.getByRole('dialog', { name: 'Add user' });
     await add.getByLabel(/Username/).fill(username);
     await add.getByLabel(/Display name/).fill('E2E Starter');
+    // Creating an account grants access: the admin confirms with their own (demo) password.
+    await add
+      .getByLabel(/Your password/)
+      .fill(process.env.E2E_DEMO_PASSWORD ?? 'local-demo-only-2026');
     await add.getByRole('button', { name: /^Add/ }).click();
     const shown = admin.getByRole('dialog', { name: 'Temporary password for E2E Starter' });
     const temporary = (await shown.locator('code').textContent())!.trim();

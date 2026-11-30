@@ -1,6 +1,7 @@
 import {
   type AdminUser,
   ADMIN_ERROR_CODES,
+  AUTH_ERROR_CODES,
   ROLE_KEYS,
   ROLE_LABELS,
   type RoleKey,
@@ -44,6 +45,7 @@ type Dialogs =
   | { kind: 'add' }
   | { kind: 'edit'; user: AdminUser }
   | { kind: 'deactivate'; user: AdminUser }
+  | { kind: 'reactivate'; user: AdminUser }
   | { kind: 'reset-password'; user: AdminUser }
   | { kind: 'reset-two-factor'; user: AdminUser }
   | { kind: 'temporary-password'; name: string; password: string };
@@ -77,20 +79,6 @@ export function UsersAdminPage() {
         try {
           await usersClient().unlock(user.id);
           toast.success(`Unlocked ${user.displayName}.`);
-          await queryClient.invalidateQueries({ queryKey: usersQueryKey });
-        } catch (e) {
-          toast.error(errorText(e));
-        }
-      },
-      async reactivate(user: AdminUser) {
-        try {
-          const result = await usersClient().reactivate(user.id);
-          toast.success(`Reactivated ${user.displayName}.`);
-          setDialog({
-            kind: 'temporary-password',
-            name: result.user.displayName,
-            password: result.temporaryPassword,
-          });
           await queryClient.invalidateQueries({ queryKey: usersQueryKey });
         } catch (e) {
           toast.error(errorText(e));
@@ -174,7 +162,6 @@ export function UsersAdminPage() {
             isSelf={row.original.id === selfId}
             onOpen={setDialog}
             onUnlock={() => void run.unlock(row.original)}
-            onReactivate={() => void run.reactivate(row.original)}
           />
         ),
       },
@@ -260,6 +247,19 @@ export function UsersAdminPage() {
           onDone={() => done(`Deactivated ${dialog.user.displayName}.`)}
         />
       )}
+      {dialog?.kind === 'reactivate' && (
+        <PasswordConfirmDialog
+          title={`Reactivate ${dialog.user.displayName}?`}
+          description="They can sign in again with a new temporary password, and must choose their own password at their next sign-in."
+          confirmLabel="Reactivate"
+          onClose={close}
+          run={async (password) => {
+            const result = await usersClient().reactivate(dialog.user.id, password);
+            toast.success(`Reactivated ${dialog.user.displayName}.`);
+            await showTemporaryPassword(result);
+          }}
+        />
+      )}
       {dialog?.kind === 'reset-password' && (
         <PasswordConfirmDialog
           title={`Reset password for ${dialog.user.displayName}?`}
@@ -298,13 +298,11 @@ function RowActions({
   isSelf,
   onOpen,
   onUnlock,
-  onReactivate,
 }: {
   user: AdminUser;
   isSelf: boolean;
   onOpen: (d: Dialogs) => void;
   onUnlock: () => void;
-  onReactivate: () => void;
 }) {
   const active = user.status === 'active';
   return (
@@ -316,7 +314,7 @@ function RowActions({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={() => onOpen({ kind: 'edit', user })}>Edit</DropdownMenuItem>
-        {!isSelf && (
+        {!isSelf && active && (
           <DropdownMenuItem onSelect={() => onOpen({ kind: 'reset-password', user })}>
             Reset password
           </DropdownMenuItem>
@@ -335,7 +333,11 @@ function RowActions({
             Deactivate
           </DropdownMenuItem>
         )}
-        {!active && <DropdownMenuItem onSelect={onReactivate}>Reactivate</DropdownMenuItem>}
+        {!active && (
+          <DropdownMenuItem onSelect={() => onOpen({ kind: 'reactivate', user })}>
+            Reactivate
+          </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -362,6 +364,7 @@ function AddUserDialog({
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<RoleKey>('site');
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -372,6 +375,7 @@ function AddUserDialog({
       displayName,
       ...(email.trim() ? { email } : {}),
       role,
+      password,
     });
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error.issues));
@@ -386,6 +390,7 @@ function AddUserDialog({
       const code = isApiError(err) ? err.code : '';
       if (code === ADMIN_ERROR_CODES.usernameTaken) setErrors({ username: message });
       else if (code === ADMIN_ERROR_CODES.emailTaken) setErrors({ email: message });
+      else if (code === AUTH_ERROR_CODES.wrongCurrentPassword) setErrors({ password: message });
       else setErrors({ _: message });
       setBusy(false);
     }
@@ -436,6 +441,19 @@ function AddUserDialog({
               ))}
             </NativeSelect>
           </FormField>
+          <FormField
+            label="Your password"
+            required
+            error={errors.password}
+            hint="To confirm it is you."
+          >
+            <Input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </FormField>
           {errors._ && (
             <p role="alert" className="text-sm text-danger">
               {errors._}
@@ -469,6 +487,7 @@ function EditUserDialog({
   const [displayName, setDisplayName] = useState(user.displayName);
   const [email, setEmail] = useState(user.email ?? '');
   const [role, setRole] = useState<RoleKey>(user.role);
+  const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -477,7 +496,14 @@ function EditUserDialog({
     const change: Record<string, unknown> = {};
     if (displayName !== user.displayName) change.displayName = displayName;
     if (email.trim() !== (user.email ?? '')) change.email = email.trim() === '' ? null : email;
-    if (role !== user.role) change.role = role;
+    if (role !== user.role) {
+      change.role = role;
+      if (!password) {
+        setErrors({ password: 'Enter your password.' });
+        return;
+      }
+      change.password = password;
+    }
     const parsed = updateUserRequestSchema.safeParse(change);
     if (!parsed.success) {
       setErrors(fieldErrors(parsed.error.issues));
@@ -493,7 +519,9 @@ function EditUserDialog({
       setErrors(
         isApiError(err) && err.code === ADMIN_ERROR_CODES.emailTaken
           ? { email: message }
-          : { _: message },
+          : isApiError(err) && err.code === AUTH_ERROR_CODES.wrongCurrentPassword
+            ? { password: message }
+            : { _: message },
       );
       setBusy(false);
     }
@@ -536,6 +564,21 @@ function EditUserDialog({
               ))}
             </NativeSelect>
           </FormField>
+          {role !== user.role && (
+            <FormField
+              label="Your password"
+              required
+              error={errors.password}
+              hint="Changing a role changes what the person may do. To confirm it is you."
+            >
+              <Input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </FormField>
+          )}
           {errors._ && (
             <p role="alert" className="text-sm text-danger">
               {errors._}

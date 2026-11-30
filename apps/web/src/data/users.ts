@@ -15,7 +15,8 @@ export interface UsersClient {
   create(input: CreateUserRequest): Promise<TemporaryPasswordResponse>;
   update(id: string, input: UpdateUserRequest): Promise<AdminUser>;
   deactivate(id: string): Promise<AdminUser>;
-  reactivate(id: string): Promise<TemporaryPasswordResponse>;
+  /** `password` is the signed-in admin's own password. */
+  reactivate(id: string, password: string): Promise<TemporaryPasswordResponse>;
   /** `password` is the signed-in admin's own password. */
   resetPassword(id: string, password: string): Promise<TemporaryPasswordResponse>;
   resetTwoFactor(id: string, password: string): Promise<AdminUser>;
@@ -32,9 +33,10 @@ export const httpUsersClient: UsersClient = {
     apiFetch(`${base}/${id}`, { method: 'PATCH', body: input, schema: adminUserSchema }),
   deactivate: (id) =>
     apiFetch(`${base}/${id}/deactivate`, { method: 'POST', schema: adminUserSchema }),
-  reactivate: (id) =>
+  reactivate: (id, password) =>
     apiFetch(`${base}/${id}/reactivate`, {
       method: 'POST',
+      body: { password },
       schema: temporaryPasswordResponseSchema,
     }),
   resetPassword: (id, password) =>

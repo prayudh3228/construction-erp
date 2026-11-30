@@ -99,6 +99,7 @@ export class FakeUsers implements UsersClient {
   list = vi.fn(async () => this.users);
 
   create = vi.fn(async (input: CreateUserRequest) => {
+    this.checkPassword(input.password);
     if (this.users.some((u) => u.username === input.username)) {
       throw err(409, 'USERNAME_TAKEN', 'That username is already taken.');
     }
@@ -116,7 +117,11 @@ export class FakeUsers implements UsersClient {
 
   update = vi.fn(async (id: string, input: UpdateUserRequest) => {
     if (input.role !== undefined && input.role !== this.find(id).role) this.notSelf(id);
-    return this.put(id, input);
+    if (input.role !== undefined && input.role !== this.find(id).role) {
+      this.checkPassword(input.password ?? '');
+    }
+    const { password: _password, ...change } = input;
+    return this.put(id, change);
   });
 
   deactivate = vi.fn(async (id: string) => {
@@ -124,7 +129,8 @@ export class FakeUsers implements UsersClient {
     return this.put(id, { status: 'deactivated', deactivatedAt: at });
   });
 
-  reactivate = vi.fn(async (id: string) => {
+  reactivate = vi.fn(async (id: string, password: string) => {
+    this.checkPassword(password);
     const u = this.put(id, { status: 'active', deactivatedAt: null, mustChangePassword: true });
     return { user: u, temporaryPassword: TEMP_PASSWORD };
   });
@@ -132,6 +138,9 @@ export class FakeUsers implements UsersClient {
   resetPassword = vi.fn(async (id: string, password: string) => {
     this.notSelf(id);
     this.checkPassword(password);
+    if (this.find(id).status === 'deactivated') {
+      throw err(409, 'USER_DEACTIVATED', 'This user is deactivated. Reactivate them instead.');
+    }
     const u = this.put(id, { mustChangePassword: true, locked: false });
     return { user: u, temporaryPassword: TEMP_PASSWORD };
   });

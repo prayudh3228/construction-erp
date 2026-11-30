@@ -95,6 +95,11 @@ describe('Users admin screen', () => {
     await user.clear(within(dialog).getByLabelText(/^Email/));
     await user.selectOptions(within(dialog).getByLabelText(/^Role/), 'Purchase');
     await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
+    expect(within(dialog).getByText('Enter your password.')).toBeInTheDocument();
+    expect(fakeUsers.create).not.toHaveBeenCalled();
+
+    await user.type(within(dialog).getByLabelText(/^Your password/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
 
     const temp = await screen.findByRole('dialog', { name: 'Temporary password for Sunita Rao' });
     expect(within(temp).getByText(TEMP_PASSWORD)).toBeInTheDocument();
@@ -103,6 +108,7 @@ describe('Users admin screen', () => {
       username: 'sunita.rao',
       displayName: 'Sunita Rao',
       role: 'purchase',
+      password: FAKE_PASSWORD,
     });
 
     await user.click(within(temp).getByRole('button', { name: 'Done' }));
@@ -116,8 +122,22 @@ describe('Users admin screen', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Add user' });
     await user.type(within(dialog).getByLabelText(/^Username/), 'ravi.kumar');
     await user.type(within(dialog).getByLabelText(/^Display name/), 'Another Ravi');
+    await user.type(within(dialog).getByLabelText(/^Your password/), FAKE_PASSWORD);
     await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
     expect(await within(dialog).findByText('That username is already taken.')).toBeInTheDocument();
+    expect(screen.queryByText(TEMP_PASSWORD)).not.toBeInTheDocument();
+  });
+
+  it('add user: a wrong password shows the message and creates nothing', async () => {
+    const { user } = await openPage();
+    await user.click(screen.getByRole('button', { name: 'Add user' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add user' });
+    await user.type(within(dialog).getByLabelText(/^Username/), 'sunita.rao');
+    await user.type(within(dialog).getByLabelText(/^Display name/), 'Sunita Rao');
+    await user.type(within(dialog).getByLabelText(/^Your password/), 'wrong');
+    await user.click(within(dialog).getByRole('button', { name: 'Add user' }));
+    expect(await within(dialog).findByText('Your password is not right.')).toBeInTheDocument();
+    expect(fakeUsers.users.some((u) => u.username === 'sunita.rao')).toBe(false);
     expect(screen.queryByText(TEMP_PASSWORD)).not.toBeInTheDocument();
   });
 
@@ -137,6 +157,33 @@ describe('Users admin screen', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('edit: changing the role shows the password field and needs it', async () => {
+    const { user } = await openPage();
+    await pick(user, 'Ravi Kumar', 'Edit');
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Ravi Kumar' });
+    expect(within(dialog).queryByLabelText(/^Your password/)).not.toBeInTheDocument();
+
+    await user.selectOptions(within(dialog).getByLabelText(/^Role/), 'Purchase');
+    expect(within(dialog).getByLabelText(/^Your password/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByText('Enter your password.')).toBeInTheDocument();
+    expect(fakeUsers.update).not.toHaveBeenCalled();
+
+    await user.type(within(dialog).getByLabelText(/^Your password/), 'wrong');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Your password is not right.')).toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText(/^Your password/));
+    await user.type(within(dialog).getByLabelText(/^Your password/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(rowOf('Ravi Kumar')).getByText('Purchase')).toBeVisible());
+    expect(fakeUsers.update).toHaveBeenLastCalledWith('22222222-2222-4222-8222-222222222222', {
+      role: 'purchase',
+      password: FAKE_PASSWORD,
+    });
+  });
+
   it('deactivate: asks first, then deactivates', async () => {
     const { user } = await openPage();
     await pick(user, 'Ravi Kumar', 'Deactivate');
@@ -148,13 +195,33 @@ describe('Users admin screen', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('reactivate: shows a new temporary password', async () => {
+  it('reactivate: asks for the admin password, then shows a new temporary password', async () => {
     const { user } = await openPage();
     await pick(user, 'Old Timer', 'Reactivate');
+    const dialog = await screen.findByRole('dialog', { name: 'Reactivate Old Timer?' });
+    expect(dialog).toHaveTextContent('sign in again with a new temporary password');
+    expect(fakeUsers.reactivate).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Reactivate' }));
+    expect(within(dialog).getByText('Enter your password to confirm.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Your password/), 'wrong');
+    await user.click(within(dialog).getByRole('button', { name: 'Reactivate' }));
+    expect(await within(dialog).findByText('Your password is not right.')).toBeInTheDocument();
+
+    await user.clear(within(dialog).getByLabelText(/^Your password/));
+    await user.type(within(dialog).getByLabelText(/^Your password/), FAKE_PASSWORD);
+    await user.click(within(dialog).getByRole('button', { name: 'Reactivate' }));
     const temp = await screen.findByRole('dialog', { name: 'Temporary password for Old Timer' });
     expect(within(temp).getByText(TEMP_PASSWORD)).toBeInTheDocument();
     await user.click(within(temp).getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(within(rowOf('Old Timer')).getByText('Active')).toBeVisible());
+  });
+
+  it('deactivated rows offer Reactivate but not Reset password', async () => {
+    const { user } = await openPage();
+    await openMenu(user, 'Old Timer');
+    expect(await screen.findByRole('menuitem', { name: 'Reactivate' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Reset password' })).not.toBeInTheDocument();
   });
 
   it('reset password: needs the admin password; wrong shows the message, right shows the temporary password', async () => {
