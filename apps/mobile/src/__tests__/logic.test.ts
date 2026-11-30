@@ -5,6 +5,9 @@ import { safeNextRoute } from '@/lib/next-route';
 import { connectivityOf } from '@/state/network';
 import { type SyncStatus, describeSync } from '@/state/sync';
 import { PRIMARY_TOUCH_TARGET, TOUCH_TARGET, colors, space, text } from '@/theme';
+import { renderHook, waitFor } from '@testing-library/react-native';
+import { defaultBranding } from '@erp/shared';
+import { setBrandingSource, useBranding } from '@/data/branding';
 
 const idle: SyncStatus = { pending: 0, state: 'idle', lastSyncedAt: null };
 
@@ -132,5 +135,20 @@ describe('safeNextRoute', () => {
     ['', '/'],
   ] as const)('%j -> %s', (input, expected) => {
     expect(safeNextRoute(input)).toBe(expected);
+  });
+});
+
+describe('branding from company settings', () => {
+  it('shows the saved names once loaded, placeholders before and on failure', async () => {
+    setBrandingSource({
+      load: async () => ({ companyName: 'Demo Builders', productName: 'Demo ERP', logoUrl: '/x' }),
+    });
+    const { result } = await renderHook(() => useBranding());
+    await waitFor(() => expect(result.current.companyName).toBe('Demo Builders'));
+
+    setBrandingSource({ load: async () => Promise.reject(new Error('offline')) });
+    const second = await renderHook(() => useBranding());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(second.result.current).toEqual(defaultBranding);
   });
 });

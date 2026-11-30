@@ -1,5 +1,6 @@
 import { cleanup } from '@testing-library/react-native';
 import { httpAuthClient, setAuthClient } from '@/data/auth';
+import { placeholderBrandingSource, setBrandingSource } from '@/data/branding';
 import { demoProjectsSource, setProjectsSource } from '@/data/projects';
 import { createMemoryStorage, setSecureStorage } from '@/lib/secure-storage';
 import { resetSessionForTests } from '@/state/session';
@@ -18,6 +19,7 @@ beforeEach(() => {
   setSecureStorage(createMemoryStorage());
   // Tests never reach a real API for projects unless they set a source themselves.
   setProjectsSource(demoProjectsSource);
+  setBrandingSource(placeholderBrandingSource);
 });
 
 afterEach(() => {
