@@ -22,7 +22,8 @@ test.describe('sign-in against the real API', () => {
     context,
   }) => {
     await passwordSignIn(page, 'demo.hr');
-    await expect(page).toHaveURL('/dashboard', SIGN_IN);
+    // HR's first (and only) department since Phase 3.
+    await expect(page).toHaveURL('/hr', SIGN_IN);
     await expect(page.getByRole('button', { name: 'Account menu for Demo HR' })).toBeVisible();
 
     const cookie = (await context.cookies()).find((c) => c.name === 'erp_session');
@@ -64,7 +65,7 @@ test.describe('sign-in against the real API', () => {
     context,
   }) => {
     await passwordSignIn(page, 'demo.purchase');
-    await expect(page).toHaveURL('/dashboard', SIGN_IN);
+    await expect(page).toHaveURL('/purchase', SIGN_IN);
     const cookie = (await context.cookies()).find((c) => c.name === 'erp_session')!;
     await page.getByRole('button', { name: /Account menu/ }).click();
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
