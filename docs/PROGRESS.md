@@ -4,7 +4,7 @@ A fresh session should be able to resume from this file alone.
 
 ## Status
 
-- **Current phase:** 2c (User administration), built on branch `phase-02c-user-admin`, stacked on `phase-02b-two-factor` (merge 2b first). 2a is merged (PR #4); 1a and 1b are merged (PRs #2, #3).
+- **Current phase:** 2c (User administration), built on branch `phase-02c-user-admin`, waiting for its pull request. 2b is merged (PR #5), 2a (PR #4); 1a and 1b (PRs #2, #3).
 - Phase 2c was split again: **2c** user admin (this), **2d** phone sign-in with secure storage.
 - Phase 2 is split: **2a** users, passwords, sessions/timeouts, lockout, sign-in/out, password change (this); **2b** two-factor (TOTP + recovery codes) for Admin/Director/Finance; **2c** user admin (create, deactivate leavers, reset password) and phone sign-in with secure storage.
 - **Next:** 2d (phone sign-in). Do not start it without approval.
