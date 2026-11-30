@@ -8,6 +8,7 @@ import {
   type SessionInfo,
   checkPassword,
   roleKeySchema,
+  roleRequiresMfa,
 } from '@erp/shared';
 import { isDemoUsername } from '@erp/shared/demo';
 import { apiError } from '../common/api-error';
@@ -27,12 +28,20 @@ export interface RequestMeta {
 
 export interface Authenticated {
   user: User;
+  /** `stage` is the EFFECTIVE stage (see authenticate). */
   session: Session;
+  /**
+   * The password was typed for this session moments ago (a half-signed-in session, at most
+   * AUTH_MFA_PENDING_MINUTES old). Otherwise sensitive changes ask for it again.
+   */
+  freshFromPassword: boolean;
 }
 
 /** Same words for every sign-in failure, so the API never reveals which accounts exist. */
 const SIGN_IN_FAILED =
   'Sign-in failed. Check your username and password. After several failed attempts the account is locked for a while.';
+
+const STAGE_NAMES = { FULL: 'full', MFA_VERIFY: 'mfa_verify', MFA_SETUP: 'mfa_setup' } as const;
 
 /** A UUID no user has: the attempt query for an unknown username touches no row. */
 const UNKNOWN_USER_ID = '00000000-0000-0000-0000-000000000000';
@@ -105,29 +114,42 @@ export class AuthService {
     // Checked after the password, so a leaver's account answers exactly like a wrong password.
     if (user.status !== 'ACTIVE') throw this.signInFailed();
 
+    const stage = this.stageAfterPassword(user);
     const passwordHash = needsRehash(user.passwordHash, this.env.PASSWORD_HASH_COST)
       ? await hashPassword(password, this.env.PASSWORD_HASH_COST)
       : undefined;
     const updated = await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        failedLoginCount: 0,
-        lockedUntil: null,
-        lastLoginAt: now,
+        // With a code still to come the counter is NOT reset (only a right code does that), or
+        // someone with the password could sign in again after every few wrong codes and guess
+        // forever. The right password itself does not use up a try either, so a person who gets
+        // both right is never locked out by their own earlier typos.
+        ...(stage === 'MFA_VERIFY'
+          ? { failedLoginCount: { decrement: 1 } }
+          : { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now }),
         ...(passwordHash ? { passwordHash } : {}),
       },
     });
-    return this.openSession(updated, client, meta);
+    return this.openSession(updated, client, meta, { stage });
+  }
+
+  /**
+   * After the right password: users with two-factor on must enter a code; users whose role
+   * requires it but who have not set it up must set it up; everyone else is signed in.
+   */
+  stageAfterPassword(user: User): Session['stage'] {
+    if (user.totpEnabledAt) return 'MFA_VERIFY';
+    if (roleRequiresMfa(roleKeySchema.parse(user.roleKey))) return 'MFA_SETUP';
+    return 'FULL';
   }
 
   /**
    * Count one attempt, atomically, if the account may try now. Returns the new count, or null
    * when the account is locked or already has an attempt in flight for every remaining try.
    */
-  private async reserveAttempt(
-    userId: string,
-    now: Date,
-  ): Promise<{ failedLoginCount: number } | null> {
+  /** Internal to the auth module (also used by MfaService). */
+  async reserveAttempt(userId: string, now: Date): Promise<{ failedLoginCount: number } | null> {
     const rows = await this.prisma.$queryRaw<{ failed_login_count: number }[]>`
       UPDATE users
          SET failed_login_count = failed_login_count + 1
@@ -136,11 +158,22 @@ export class AuthService {
          AND failed_login_count < ${this.env.AUTH_MAX_FAILED_LOGINS}
       RETURNING failed_login_count`;
     const row = rows[0];
-    return row ? { failedLoginCount: row.failed_login_count } : null;
+    if (row) return { failedLoginCount: row.failed_login_count };
+    // Refused. If the tries are used up but no lock is running (the last try was a right
+    // password with a code still due, or a process stopped mid-attempt), start the lock now, so
+    // the account unlocks after AUTH_LOCKOUT_MINUTES instead of staying stuck.
+    await this.prisma.$executeRaw`
+      UPDATE users
+         SET locked_until = ${new Date(now.getTime() + this.env.AUTH_LOCKOUT_MINUTES * MINUTE)},
+             failed_login_count = 0
+       WHERE id = ${userId}::uuid
+         AND failed_login_count >= ${this.env.AUTH_MAX_FAILED_LOGINS}
+         AND (locked_until IS NULL OR locked_until <= ${now})`;
+    return null;
   }
 
   /** A reserved attempt failed: lock the account when it used the last try. */
-  private async afterFailure(userId: string, count: number, now: Date): Promise<boolean> {
+  async afterFailure(userId: string, count: number, now: Date): Promise<boolean> {
     if (count < this.env.AUTH_MAX_FAILED_LOGINS) return false;
     await this.prisma.user.update({
       where: { id: userId },
@@ -153,7 +186,7 @@ export class AuthService {
   }
 
   /** Password check behind the hash gate; 503 when the server is flooded with sign-ins. */
-  private async verifyGated(password: string, hash: string): Promise<boolean> {
+  async verifyGated(password: string, hash: string): Promise<boolean> {
     const result = await this.hashGate.run(() => verifyPassword(password, hash));
     if (result === null) {
       throw apiError(
@@ -167,7 +200,8 @@ export class AuthService {
 
   /**
    * One-click sign-in for seeded demo accounts. Only when AUTH_DEMO_LOGIN=true, which the config
-   * refuses in production; only for the fixed demo usernames; only for active accounts.
+   * refuses in production; only for the fixed demo usernames; only for active accounts. It skips
+   * two-factor on purpose, so the demo can be reviewed without an authenticator app (A41).
    */
   async demoLogin(
     usernameInput: string,
@@ -190,30 +224,45 @@ export class AuthService {
       where: { id: user.id },
       data: { lastLoginAt: this.clock.now() },
     });
-    return this.openSession(updated, client, meta);
+    return this.openSession(updated, client, meta, { viaDemo: true });
   }
 
-  private signInFailed() {
+  signInFailed() {
     return apiError(HttpStatus.UNAUTHORIZED, AUTH_ERROR_CODES.invalidCredentials, SIGN_IN_FAILED);
   }
 
-  private async openSession(user: User, kind: ClientKind, meta: RequestMeta) {
+  /**
+   * Open a session. A half-signed-in one (two-factor still to do) ends after
+   * AUTH_MFA_PENDING_MINUTES whatever happens; a full one follows the normal timeouts.
+   */
+  async openSession(
+    user: User,
+    kind: ClientKind,
+    meta: RequestMeta,
+    { stage = 'FULL', viaDemo = false }: { stage?: Session['stage']; viaDemo?: boolean } = {},
+  ): Promise<Authenticated & { token: string }> {
     const token = newSessionToken();
     const client = kind === 'mobile' ? 'MOBILE' : 'WEB';
     const now = this.clock.now();
+    const lifetime =
+      stage === 'FULL'
+        ? this.absoluteTimeoutMs(client)
+        : this.env.AUTH_MFA_PENDING_MINUTES * MINUTE;
     const session = await this.prisma.session.create({
       data: {
         tokenHash: hashSessionToken(token),
         userId: user.id,
         client,
+        stage,
+        viaDemo,
         createdAt: now,
         lastSeenAt: now,
-        expiresAt: new Date(now.getTime() + this.absoluteTimeoutMs(client)),
+        expiresAt: new Date(now.getTime() + lifetime),
         userAgent: meta.userAgent?.slice(0, 400) ?? null,
         ipAddress: meta.ipAddress?.slice(0, 64) ?? null,
       },
     });
-    return { user, session, token };
+    return { user, session, token, freshFromPassword: stage !== 'FULL' };
   }
 
   /**
@@ -261,6 +310,19 @@ export class AuthService {
       );
     }
 
+    const freshFromPassword = session.stage !== 'FULL';
+    // A role that must use two-factor but has not set it up is never fully signed in, even on a
+    // session opened before that rule existed, or before the role changed. (Demo sessions are
+    // the deliberate exception, A41.)
+    if (
+      session.stage === 'FULL' &&
+      !session.viaDemo &&
+      !user.totpEnabledAt &&
+      roleRequiresMfa(roleKeySchema.parse(user.roleKey))
+    ) {
+      session.stage = 'MFA_SETUP';
+    }
+
     if (now.getTime() - session.lastSeenAt.getTime() >= TOUCH_INTERVAL_MS) {
       await this.prisma.session.updateMany({
         where: { id: session.id, revokedAt: null },
@@ -268,10 +330,10 @@ export class AuthService {
       });
       session.lastSeenAt = now;
     }
-    return { user, session };
+    return { user, session, freshFromPassword };
   }
 
-  private unauthenticated() {
+  unauthenticated() {
     return apiError(HttpStatus.UNAUTHORIZED, AUTH_ERROR_CODES.unauthenticated, 'Please sign in.');
   }
 
@@ -368,7 +430,11 @@ export class AuthService {
     // Every device signed in as this person (another browser, a lost phone, this one) is signed
     // out; this device continues on a brand-new session.
     await this.revokeAllSessions(user.id, 'password_changed');
-    return this.openSession(updated, session.client === 'MOBILE' ? 'mobile' : 'web', meta);
+    // A new starter changes the temporary password first, then sets up two-factor on the new
+    // session (so whoever issued the temporary password cannot enrol their own phone).
+    return this.openSession(updated, session.client === 'MOBILE' ? 'mobile' : 'web', meta, {
+      stage: session.stage === 'MFA_SETUP' ? 'MFA_SETUP' : 'FULL',
+    });
   }
 
   /** Sign out the session a token belongs to, if any (signing in over an old session). */
@@ -407,12 +473,18 @@ export class AuthService {
       email: user.email,
       role: roleKeySchema.parse(user.roleKey),
       mustChangePassword: user.mustChangePassword,
+      mfa: {
+        enabled: user.totpEnabledAt !== null,
+        required: roleRequiresMfa(roleKeySchema.parse(user.roleKey)),
+      },
     };
   }
 
-  sessionInfo(session: Session): SessionInfo {
+  sessionInfo(session: Session, freshFromPassword = false): SessionInfo {
     const idleMs = this.idleTimeoutMs(session.client);
     return {
+      stage: STAGE_NAMES[session.stage],
+      passwordConfirmNeeded: !freshFromPassword,
       idleExpiresAt: new Date(session.lastSeenAt.getTime() + idleMs).toISOString(),
       absoluteExpiresAt: session.expiresAt.toISOString(),
       idleTimeoutSeconds: Math.round(idleMs / 1000),

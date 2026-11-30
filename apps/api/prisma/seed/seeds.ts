@@ -1,4 +1,5 @@
 import { type PrismaClient } from '../../src/generated/prisma/client';
+import { demoTwoFactorRekeySeed, demoTwoFactorSeed } from './demo-two-factor';
 import { demoUsersSeed } from './demo-users';
 
 /**
@@ -23,4 +24,6 @@ export const seeds: Seed[] = [
     },
   },
   demoUsersSeed(),
+  demoTwoFactorSeed(),
+  demoTwoFactorRekeySeed(),
 ];
