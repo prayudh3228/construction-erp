@@ -201,6 +201,22 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'POST /api/admin/roles': 'roles:create',
   'PATCH /api/admin/roles/:key': 'roles:edit',
   'DELETE /api/admin/roles/:key': 'roles:delete',
+  'GET /api/admin/audit': 'audit_log:view',
+  'GET /api/admin/audit/export': 'audit_log:export',
+  'GET /api/admin/audit/:id': 'audit_log:view',
+  'GET /api/admin/settings/company': 'settings:view',
+  'PUT /api/admin/settings/company': 'settings:edit',
+  'GET /api/admin/settings/branding': 'settings:view',
+  'PUT /api/admin/settings/branding': 'settings:edit',
+  'GET /api/admin/settings/security': 'settings:view',
+  'PUT /api/admin/settings/security': 'settings:edit',
+  'GET /api/admin/numbering': 'settings:view',
+  'PATCH /api/admin/numbering/:key': 'settings:edit',
+  'GET /api/admin/approval-rules': 'settings:view',
+  'POST /api/admin/approval-rules/check': 'settings:view',
+  'POST /api/admin/approval-rules': 'settings:edit',
+  'PATCH /api/admin/approval-rules/:id': 'settings:edit',
+  'DELETE /api/admin/approval-rules/:id': 'settings:edit',
 };
 
 describe('every real route', () => {
@@ -220,18 +236,22 @@ describe('every real route', () => {
       .filter((r) => !r.isPublic && !r.noPermission && !r.permission)
       .map((r) => `${r.controller}.${r.handler}`);
     expect(undeclared).toEqual([]);
-    // Only sign-in and health checks are public.
+    // Only sign-in, health checks and the branding the sign-in page shows are public.
+    const PUBLIC_CONTROLLERS = ['AuthController', 'HealthController', 'BrandingController'];
     expect(
       routes
         .filter((r) => r.isPublic)
         .map((r) => r.controller)
         .sort(),
-    ).toEqual(expect.arrayContaining(['AuthController', 'HealthController']));
+    ).toEqual(expect.arrayContaining(PUBLIC_CONTROLLERS));
     for (const r of routes.filter((x) => x.isPublic)) {
-      expect(['AuthController', 'HealthController'], `${r.controller}.${r.handler}`).toContain(
-        r.controller,
-      );
+      expect(PUBLIC_CONTROLLERS, `${r.controller}.${r.handler}`).toContain(r.controller);
     }
+    expect(
+      routes
+        .filter((r) => r.controller === 'BrandingController')
+        .map((r) => `${r.method} ${r.path}`),
+    ).toEqual(['GET /api/branding', 'GET /api/branding/logo']);
     // Admin routes always need a permission.
     for (const r of routes.filter((x) => x.path.startsWith('/api/admin/'))) {
       expect(r.permission, `${r.method} ${r.path}`).toBeDefined();

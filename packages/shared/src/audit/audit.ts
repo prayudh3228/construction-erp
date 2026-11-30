@@ -1,0 +1,151 @@
+import { z } from 'zod';
+import { MODULE_KEYS } from '../access/modules.js';
+import { isValidIsoDate } from '../dates/dates.js';
+
+/**
+ * Audit log: who viewed, created, changed, approved or exported what, and when (brief section 2).
+ * Rows are append-only: the database refuses to change or delete them.
+ */
+
+/** The kind of action, for filtering. */
+export const AUDIT_ACTIONS = [
+  'view',
+  'create',
+  'edit',
+  'approve',
+  'delete',
+  'export',
+  'sign_in',
+  'sign_in_failed',
+  'sign_out',
+  'security',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
+  view: 'Viewed',
+  create: 'Created',
+  edit: 'Changed',
+  approve: 'Approved',
+  delete: 'Deleted',
+  export: 'Exported',
+  sign_in: 'Signed in',
+  sign_in_failed: 'Sign-in failed',
+  sign_out: 'Signed out',
+  security: 'Security',
+};
+
+/** Where an event belongs: a permission module, or sign-in itself. */
+export const AUDIT_AREAS = ['auth', ...MODULE_KEYS] as const;
+export type AuditArea = (typeof AUDIT_AREAS)[number];
+
+/**
+ * Every specific event, with its action and plain-language label. Later phases add theirs.
+ * The key is stored on each row, so keys never change once used.
+ */
+export const AUDIT_EVENTS = {
+  // Sign-in and the user's own security
+  'auth.signed_in': { action: 'sign_in', label: 'Signed in' },
+  'auth.two_factor_passed': { action: 'sign_in', label: 'Finished two-factor sign-in' },
+  'auth.sign_in_failed': { action: 'sign_in_failed', label: 'Sign-in failed' },
+  'auth.two_factor_failed': { action: 'sign_in_failed', label: 'Wrong two-factor code' },
+  'auth.account_locked': { action: 'security', label: 'Account locked after failed tries' },
+  'auth.signed_out': { action: 'sign_out', label: 'Signed out' },
+  'auth.password_changed': { action: 'security', label: 'Changed own password' },
+  'auth.two_factor_enabled': { action: 'security', label: 'Turned on two-factor sign-in' },
+  'auth.two_factor_disabled': { action: 'security', label: 'Turned off two-factor sign-in' },
+  'auth.recovery_codes_renewed': { action: 'security', label: 'Made new recovery codes' },
+  'auth.recovery_code_used': { action: 'security', label: 'Signed in with a recovery code' },
+  // Users
+  'user.created': { action: 'create', label: 'Created a user' },
+  'user.updated': { action: 'edit', label: 'Changed a user' },
+  'user.deactivated': { action: 'edit', label: 'Deactivated a user (leaver)' },
+  'user.reactivated': { action: 'edit', label: 'Reactivated a user' },
+  'user.password_reset': { action: 'security', label: "Reset a user's password" },
+  'user.two_factor_reset': { action: 'security', label: "Reset a user's two-factor" },
+  'user.unlocked': { action: 'security', label: 'Unlocked a user' },
+  'user.projects_changed': { action: 'edit', label: "Changed a user's projects" },
+  // Roles
+  'role.created': { action: 'create', label: 'Created a role' },
+  'role.updated': { action: 'edit', label: 'Changed a role' },
+  'role.deleted': { action: 'delete', label: 'Deleted a role' },
+  // Settings
+  'settings.company_updated': { action: 'edit', label: 'Changed the company profile' },
+  'settings.branding_updated': { action: 'edit', label: 'Changed the branding' },
+  'settings.security_updated': { action: 'edit', label: 'Changed session timeouts' },
+  'settings.numbering_updated': { action: 'edit', label: 'Changed a numbering series' },
+  'settings.approval_version_created': { action: 'create', label: 'Added approval limits' },
+  'settings.approval_version_updated': { action: 'edit', label: 'Changed approval limits' },
+  'settings.approval_version_deleted': { action: 'delete', label: 'Deleted approval limits' },
+  // Audit log
+  'audit.exported': { action: 'export', label: 'Exported the audit log' },
+} as const satisfies Record<string, { action: AuditAction; label: string }>;
+
+export type AuditEventType = keyof typeof AUDIT_EVENTS;
+export const AUDIT_EVENT_TYPES = Object.keys(AUDIT_EVENTS) as AuditEventType[];
+
+export function auditEventLabel(event: string): string {
+  return (AUDIT_EVENTS as Record<string, { label: string }>)[event]?.label ?? event;
+}
+
+/** One changed field: before and after, as plain values for display. */
+export interface AuditChange {
+  field: string;
+  from: unknown;
+  to: unknown;
+}
+
+/** An audit event as the API sends it. */
+export interface AuditEventView {
+  id: string;
+  occurredAt: string;
+  event: string;
+  eventLabel: string;
+  action: AuditAction;
+  area: string;
+  actor: { id: string | null; username: string | null; name: string | null; role: string | null };
+  entityType: string | null;
+  entityId: string | null;
+  entityLabel: string | null;
+  summary: string;
+  changes: AuditChange[];
+  details: Record<string, unknown>;
+  projectId: string | null;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+export interface AuditPage {
+  events: AuditEventView[];
+  /** Pass as `before` for the next (older) page; null on the last page. */
+  nextCursor: string | null;
+}
+
+const isoDate = z.string().refine(isValidIsoDate, 'Use a valid date (YYYY-MM-DD).');
+const uuid = z.uuid({ error: 'Not a valid id.' });
+
+/** Filters for GET /api/admin/audit and /api/admin/audit/export (query string). */
+export const auditQuerySchema = z
+  .object({
+    /** India dates, inclusive. */
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    actorId: uuid.optional(),
+    action: z.enum(AUDIT_ACTIONS).optional(),
+    area: z.enum(AUDIT_AREAS).optional(),
+    event: z.string().max(80).optional(),
+    entityType: z.string().max(40).optional(),
+    entityId: z.string().max(80).optional(),
+    /** Words in the summary, the item or the person's name. */
+    q: z.string().trim().max(100).optional(),
+    before: z.string().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, {
+    path: ['to'],
+    message: 'The end date is before the start date.',
+  });
+export type AuditQuery = z.output<typeof auditQuerySchema>;
+
+/** Most rows one export may hold; narrow the filters for more. */
+export const AUDIT_EXPORT_MAX_ROWS = 50_000;

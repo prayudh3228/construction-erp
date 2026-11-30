@@ -2,6 +2,7 @@ import { type CanActivate, type ExecutionContext, HttpStatus, Injectable } from 
 import { Reflector } from '@nestjs/core';
 import { AUTH_ERROR_CODES, SESSION_COOKIE } from '@erp/shared';
 import { apiError } from '../common/api-error';
+import { requestContext } from '../common/request-context';
 import { AuthService } from './auth.service';
 import {
   ALLOW_DURING_MFA,
@@ -36,6 +37,9 @@ export class AuthGuard implements CanActivate {
     const req = context.switchToHttp().getRequest<AuthedRequest>();
     const authenticated = await this.auth.authenticate(tokenFromRequest(req));
     req.auth = authenticated;
+    // The audit log records who acted without every call passing it along.
+    const ctx = requestContext();
+    if (ctx) ctx.auth = authenticated;
 
     // Half signed in: only the two-factor steps until they are done. A new starter in a role
     // that needs two-factor changes the temporary password first, so that is allowed too.

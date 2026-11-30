@@ -18,6 +18,7 @@ import { ProjectAccessService } from '../access/project-access.service';
 import { type Authenticated, AuthService } from '../auth/auth.service';
 import { CLOCK, type Clock } from '../auth/clock';
 import { hashPassword } from '../auth/password-hasher';
+import { AuditService, diffFields } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import { ENV } from '../config/config.module';
 import { type Env } from '../config/env';
@@ -43,7 +44,7 @@ export function newTemporaryPassword(username: string): string {
 /**
  * User administration: create, edit, deactivate leavers, reactivate, reset password, reset
  * two-factor, unlock. Guard rails stop an admin locking themselves (or the company) out.
- * Recording who did what (audit log) arrives in Phase 4.
+ * Every change is recorded in the audit log in the same transaction (Phase 4).
  */
 @Injectable()
 export class UsersService {
@@ -53,7 +54,35 @@ export class UsersService {
     private readonly projectAccess: ProjectAccessService,
     @Inject(ENV) private readonly env: Env,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly audit: AuditService,
   ) {}
+
+  private async roleName(key: string): Promise<string> {
+    const role = await this.prisma.role.findUnique({ where: { key }, select: { name: true } });
+    return role?.name ?? key;
+  }
+
+  /** Record a change to a user account (same transaction as the change). */
+  private record(
+    tx: Prisma.TransactionClient,
+    event: Parameters<AuditService['record']>[0]['event'],
+    target: Pick<User, 'id' | 'username' | 'displayName'>,
+    summary: string,
+    extra: Pick<Parameters<AuditService['record']>[0], 'changes' | 'details'> = {},
+  ) {
+    return this.audit.record(
+      {
+        event,
+        area: 'users',
+        entityType: 'user',
+        entityId: target.id,
+        entityLabel: `${target.displayName} (${target.username})`,
+        summary,
+        ...extra,
+      },
+      tx,
+    );
+  }
 
   toAdminUser(user: User, roleName: string): AdminUser {
     const now = this.clock.now();
@@ -203,16 +232,30 @@ export class UsersService {
     await this.assertMayHandleRole(actor, input.role);
     await this.auth.confirmPassword(actor, input.password);
     const temporaryPassword = newTemporaryPassword(input.username);
+    const passwordHash = await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST);
+    const roleName = await this.roleName(input.role);
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          username: input.username,
-          displayName: input.displayName,
-          email: input.email ?? null,
-          roleKey: input.role,
-          passwordHash: await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST),
-          mustChangePassword: true,
-        },
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            username: input.username,
+            displayName: input.displayName,
+            email: input.email ?? null,
+            roleKey: input.role,
+            passwordHash,
+            mustChangePassword: true,
+          },
+        });
+        await this.record(
+          tx,
+          'user.created',
+          created,
+          `Created ${created.displayName} as ${roleName}`,
+          {
+            details: { username: created.username, email: created.email, role: input.role },
+          },
+        );
+        return created;
       });
       return { user: await this.present(user), temporaryPassword };
     } catch (e) {
@@ -244,7 +287,7 @@ export class UsersService {
           await this.assertMayHandleRole(actor, now.roleKey);
           await this.assertNotLastAdmin(tx, target.id, 'change the role of');
         }
-        return tx.user.update({
+        const updated = await tx.user.update({
           where: { id: target.id },
           data: {
             ...(input.displayName !== undefined ? { displayName: input.displayName } : {}),
@@ -252,6 +295,24 @@ export class UsersService {
             ...(input.role !== undefined ? { roleKey: input.role } : {}),
           },
         });
+        const changes = diffFields(
+          { name: now.displayName, email: now.email, role: now.roleKey },
+          { name: updated.displayName, email: updated.email, role: updated.roleKey },
+          ['name', 'email', 'role'],
+        );
+        if (changes.length) {
+          const roleChanged = updated.roleKey !== now.roleKey;
+          await this.record(
+            tx,
+            'user.updated',
+            updated,
+            roleChanged
+              ? `Changed the role of ${updated.displayName} from ${now.roleKey} to ${updated.roleKey}`
+              : `Changed ${changes.map((c) => c.field).join(' and ')} of ${updated.displayName}`,
+            { changes },
+          );
+        }
+        return updated;
       });
       return this.present(user);
     } catch (e) {
@@ -272,10 +333,17 @@ export class UsersService {
       await this.assertNotLastAdmin(tx, target.id, 'deactivate');
       const current = await tx.user.findUniqueOrThrow({ where: { id: target.id } });
       if (current.status !== 'ACTIVE') return current;
-      await tx.session.updateMany({
+      const ended = await tx.session.updateMany({
         where: { userId: target.id, revokedAt: null },
         data: { revokedAt: now, revokedReason: 'user_deactivated' },
       });
+      await this.record(
+        tx,
+        'user.deactivated',
+        current,
+        `Deactivated ${current.displayName} (leaver); ${ended.count} open session${ended.count === 1 ? '' : 's'} ended`,
+        { details: { sessionsEnded: ended.count } },
+      );
       return tx.user.update({
         where: { id: target.id },
         data: { status: 'DEACTIVATED', deactivatedAt: now },
@@ -297,17 +365,27 @@ export class UsersService {
       throw apiError(HttpStatus.CONFLICT, 'ALREADY_ACTIVE', 'This user is already active.');
     }
     const temporaryPassword = newTemporaryPassword(target.username);
-    const user = await this.prisma.user.update({
-      where: { id: target.id },
-      data: {
-        status: 'ACTIVE',
-        deactivatedAt: null,
-        passwordHash: await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST),
-        passwordChangedAt: this.clock.now(),
-        mustChangePassword: true,
-        failedLoginCount: 0,
-        lockedUntil: null,
-      },
+    const passwordHash = await hashPassword(temporaryPassword, this.env.PASSWORD_HASH_COST);
+    const user = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id: target.id },
+        data: {
+          status: 'ACTIVE',
+          deactivatedAt: null,
+          passwordHash,
+          passwordChangedAt: this.clock.now(),
+          mustChangePassword: true,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
+      await this.record(
+        tx,
+        'user.reactivated',
+        updated,
+        `Reactivated ${updated.displayName} with a new temporary password`,
+      );
+      return updated;
     });
     return { user: await this.present(user), temporaryPassword };
   }
@@ -341,6 +419,12 @@ export class UsersService {
         where: { userId: target.id, revokedAt: null },
         data: { revokedAt: now, revokedReason: 'password_reset_by_admin' },
       });
+      await this.record(
+        tx,
+        'user.password_reset',
+        target,
+        `Reset the password of ${target.displayName}; their sessions ended`,
+      );
       return tx.user.update({
         where: { id: target.id },
         data: {
@@ -372,6 +456,12 @@ export class UsersService {
         where: { userId: target.id, revokedAt: null },
         data: { revokedAt: now, revokedReason: 'two_factor_reset_by_admin' },
       });
+      await this.record(
+        tx,
+        'user.two_factor_reset',
+        target,
+        `Removed two-factor sign-in for ${target.displayName}; their sessions ended`,
+      );
       return tx.user.update({
         where: { id: target.id },
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null },
@@ -383,9 +473,12 @@ export class UsersService {
   /** Locked after too many wrong tries: allow tries again now. */
   async unlock(id: string): Promise<AdminUser> {
     const target = await this.find(id);
-    const user = await this.prisma.user.update({
-      where: { id: target.id },
-      data: { failedLoginCount: 0, lockedUntil: null },
+    const user = await this.prisma.$transaction(async (tx) => {
+      await this.record(tx, 'user.unlocked', target, `Unlocked ${target.displayName}`);
+      return tx.user.update({
+        where: { id: target.id },
+        data: { failedLoginCount: 0, lockedUntil: null },
+      });
     });
     return this.present(user);
   }
@@ -442,6 +535,11 @@ export class UsersService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      const before = await tx.projectAssignment.findMany({
+        where: { userId: target.id, projectId: { in: [...visibleIds] } },
+        select: { projectId: true },
+      });
+      const had = new Set(before.map((b) => b.projectId));
       await tx.projectAssignment.deleteMany({
         where: { userId: target.id, projectId: { in: [...visibleIds], notIn: wanted } },
       });
@@ -453,6 +551,28 @@ export class UsersService {
         })),
         skipDuplicates: true,
       });
+      const added = wanted.filter((p) => !had.has(p));
+      const removed = [...had].filter((p) => !wanted.includes(p));
+      if (added.length || removed.length) {
+        const codes = await tx.project.findMany({
+          where: { id: { in: [...added, ...removed] } },
+          select: { id: true, code: true },
+        });
+        const code = (id: string) => codes.find((c) => c.id === id)?.code ?? id;
+        await this.record(
+          tx,
+          'user.projects_changed',
+          target,
+          [
+            added.length ? `added ${added.map(code).join(', ')}` : '',
+            removed.length ? `removed ${removed.map(code).join(', ')}` : '',
+          ]
+            .filter(Boolean)
+            .join('; ')
+            .replace(/^./, (c) => `Projects of ${target.displayName}: ${c}`),
+          { details: { added: added.map(code), removed: removed.map(code) } },
+        );
+      }
     });
     return this.projects(actor, target.id);
   }

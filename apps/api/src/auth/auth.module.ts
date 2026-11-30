@@ -5,9 +5,10 @@ import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { PermissionGuard } from './permissions';
 import { RoleLoader } from './role-loader';
+import { SessionPolicy } from './session-policy';
 import { MfaService } from './mfa.service';
 import { AttemptLimiter } from './attempt-limiter';
-import { CLOCK, type Clock, systemClock } from './clock';
+import { CLOCK, type Clock } from './clock';
 import { ENV } from '../config/config.module';
 import { type Env } from '../config/env';
 
@@ -17,7 +18,7 @@ import { type Env } from '../config/env';
     AuthService,
     MfaService,
     RoleLoader,
-    { provide: CLOCK, useValue: systemClock },
+    SessionPolicy,
     {
       provide: AttemptLimiter,
       inject: [ENV, CLOCK],
@@ -29,6 +30,6 @@ import { type Env } from '../config/env';
     // Then (global guards run in this order): the role must hold the route's permission.
     { provide: APP_GUARD, useClass: PermissionGuard },
   ],
-  exports: [AuthService, RoleLoader, CLOCK],
+  exports: [AuthService, RoleLoader, SessionPolicy],
 })
 export class AuthModule {}

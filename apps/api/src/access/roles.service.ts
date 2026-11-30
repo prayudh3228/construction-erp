@@ -7,6 +7,7 @@ import {
   SYSTEM_ROLE_KEYS,
   addedGrants,
   grantsToPairs,
+  getModule,
   hasGrant,
   normalizeGrants,
   pairsToGrants,
@@ -16,6 +17,7 @@ import {
 } from '@erp/shared';
 import { type z } from 'zod';
 import { type Authenticated, AuthService } from '../auth/auth.service';
+import { AuditService, diffFields } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -53,13 +55,15 @@ function sameGrants(a: Grants, b: Grants): boolean {
 /**
  * Roles and what each may do. Every change that alters access asks for the actor's password
  * again; guard rails (roleRuleProblems) keep the company able to manage access and keep two-factor
- * on where the brief requires it. Recording who changed what (audit log) arrives in Phase 4.
+ * on where the brief requires it. Every change is recorded in the audit log, in the same
+ * transaction, with the permissions added and removed.
  */
 @Injectable()
 export class RolesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auth: AuthService,
+    private readonly audit: AuditService,
   ) {}
 
   async list(): Promise<Role[]> {
@@ -96,16 +100,35 @@ export class RolesService {
     this.assertRules(input.key, input);
     await this.auth.confirmPassword(actor, input.password);
     try {
-      await this.prisma.role.create({
-        data: {
-          key: input.key,
-          name: input.name,
-          description: input.description,
-          system: false,
-          allProjects: input.allProjects,
-          requiresMfa: input.requiresMfa,
-          permissions: { create: grantsToPairs(input.grants) },
-        },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.role.create({
+          data: {
+            key: input.key,
+            name: input.name,
+            description: input.description,
+            system: false,
+            allProjects: input.allProjects,
+            requiresMfa: input.requiresMfa,
+            permissions: { create: grantsToPairs(input.grants) },
+          },
+        });
+        const pairs = grantsToPairs(input.grants);
+        await this.audit.record(
+          {
+            event: 'role.created',
+            area: 'roles',
+            entityType: 'role',
+            entityId: input.key,
+            entityLabel: input.name,
+            summary: `Created the role ${input.name} with ${pairs.length} permission${pairs.length === 1 ? '' : 's'}`,
+            details: {
+              allProjects: input.allProjects,
+              requiresMfa: input.requiresMfa,
+              permissions: pairs.map(permissionLabel),
+            },
+          },
+          tx,
+        );
       });
     } catch (e) {
       if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
@@ -191,6 +214,52 @@ export class RolesService {
           data: grantsToPairs(fresh.next.grants).map((p) => ({ roleKey: key, ...p })),
         });
       }
+      const before = present(row);
+      const after = {
+        name: input.name ?? before.name,
+        description: input.description ?? before.description,
+        allProjects: fresh.next.allProjects,
+        requiresMfa: fresh.next.requiresMfa,
+      };
+      const changes = diffFields(before, after, [
+        'name',
+        'description',
+        'allProjects',
+        'requiresMfa',
+      ]);
+      const added = addedGrants(before.grants, fresh.next.grants).map(permissionLabel);
+      const removed = addedGrants(fresh.next.grants, before.grants).map(permissionLabel);
+      if (added.length) changes.push({ field: 'permissions added', from: null, to: added });
+      if (removed.length) changes.push({ field: 'permissions removed', from: removed, to: null });
+      if (changes.length) {
+        const sensitive = addedGrants(before.grants, fresh.next.grants).some(
+          (g) => getModule(g.module)?.sensitive,
+        );
+        await this.audit.record(
+          {
+            event: 'role.updated',
+            area: 'roles',
+            entityType: 'role',
+            entityId: key,
+            entityLabel: after.name,
+            summary: [
+              `Changed the role ${after.name}`,
+              added.length
+                ? `${added.length} permission${added.length === 1 ? '' : 's'} added`
+                : '',
+              removed.length
+                ? `${removed.length} permission${removed.length === 1 ? '' : 's'} removed`
+                : '',
+              sensitive ? 'includes sensitive data' : '',
+            ]
+              .filter(Boolean)
+              .join('; '),
+            changes,
+            details: { sensitiveAdded: sensitive },
+          },
+          tx,
+        );
+      }
     });
     return this.get(key);
   }
@@ -208,19 +277,55 @@ export class RolesService {
     // Leavers keep their role for the record, so any user at all blocks deletion.
     const holders = await this.prisma.user.count({ where: { roleKey: key } });
     if (holders > 0) throw roleInUse(holders);
+    await this.assertNotInApprovalLimits(key);
     try {
-      await this.prisma.role.delete({ where: { key } });
+      await this.prisma.$transaction(async (tx) => {
+        await tx.role.delete({ where: { key } });
+        await this.audit.record(
+          {
+            event: 'role.deleted',
+            area: 'roles',
+            entityType: 'role',
+            entityId: key,
+            entityLabel: current.name,
+            summary: `Deleted the role ${current.name}`,
+            details: { permissions: grantsToPairs(current.grants).map(permissionLabel) },
+          },
+          tx,
+        );
+      });
     } catch (e) {
       // Someone was given the role in the meantime (the foreign key refuses).
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
         ['P2003', 'P2014'].includes(e.code)
       ) {
+        await this.assertNotInApprovalLimits(key);
         throw roleInUse(1);
       }
       throw e;
     }
   }
+
+  /** A role named in approval limits (any version, past ones included) cannot be deleted. */
+  private async assertNotInApprovalLimits(key: string): Promise<void> {
+    const used = await this.prisma.approvalLevel.findFirst({
+      where: { roleKey: key },
+      select: { version: { select: { subject: true } } },
+    });
+    if (used) {
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ACCESS_ERROR_CODES.roleInUse,
+        'This role is named in approval limits (Company settings > Approval limits). Approval history keeps it, so it cannot be deleted.',
+      );
+    }
+  }
+}
+
+/** "Payroll: approve", for the audit log. */
+function permissionLabel(p: { module: string; action: string }): string {
+  return `${getModule(p.module as Parameters<typeof getModule>[0]).label}: ${p.action}`;
 }
 
 /** Built-in roles in their usual order, then added roles by name. */

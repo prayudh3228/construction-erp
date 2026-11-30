@@ -5,6 +5,7 @@ import {
   type MfaStatus,
   defaultBranding,
 } from '@erp/shared';
+import { AuditService } from '../audit/audit.service';
 import { apiError } from '../common/api-error';
 import { ENV } from '../config/config.module';
 import { type Env } from '../config/env';
@@ -33,6 +34,7 @@ export class MfaService {
     private readonly auth: AuthService,
     @Inject(ENV) env: Env,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly audit: AuditService,
   ) {
     this.box = new SecretBox(env.AUTH_ENCRYPTION_KEY);
   }
@@ -64,9 +66,18 @@ export class MfaService {
       data: { totpPendingSecret: this.box.encrypt(newTotpSecret()) },
     });
     const secret = await this.pendingSecret(session.id);
+    // The authenticator app shows the product name from Company settings > Branding.
+    const branding = await this.prisma.branding.findUnique({
+      where: { id: 1 },
+      select: { productName: true },
+    });
     return {
       secret: secret!,
-      otpauthUri: otpauthUri(secret!, user.username, defaultBranding.productName),
+      otpauthUri: otpauthUri(
+        secret!,
+        user.username,
+        branding?.productName ?? defaultBranding.productName,
+      ),
     };
   }
 
@@ -123,6 +134,15 @@ export class MfaService {
     // Other sessions were opened without two-factor: end them all, continue on a new one.
     await this.auth.revokeAllSessions(user.id, 'mfa_enabled');
     const opened = await this.auth.openSession(updated, clientOf(session), meta);
+    await this.audit.record({
+      event: 'auth.two_factor_enabled',
+      area: 'auth',
+      actor: opened,
+      entityType: 'user',
+      entityId: user.id,
+      entityLabel: user.username,
+      summary: 'Turned on two-factor sign-in; every other session ended',
+    });
     return { ...opened, recoveryCodes };
   }
 
@@ -167,6 +187,7 @@ export class MfaService {
       );
     }
     let updated: User;
+    const viaRecovery = !('code' in input);
     if ('code' in input) {
       const step = await this.checkTotp(auth, this.box.decrypt(user.totpSecret), input.code);
       updated = await this.prisma.user.update({
@@ -180,8 +201,17 @@ export class MfaService {
         data: { failedLoginCount: 0, lastLoginAt: this.clock.now() },
       });
     }
-    await this.auth.logout(session.id);
-    return this.auth.openSession(updated, clientOf(session), meta);
+    await this.auth.endSession(session.id, 'two_factor_passed');
+    const opened = await this.auth.openSession(updated, clientOf(session), meta);
+    await this.audit.record({
+      event: viaRecovery ? 'auth.recovery_code_used' : 'auth.two_factor_passed',
+      area: 'auth',
+      actor: opened,
+      summary: viaRecovery
+        ? 'Finished sign-in with a recovery code (that code no longer works)'
+        : 'Finished two-factor sign-in with an authenticator code',
+    });
+    return opened;
   }
 
   /** New set of recovery codes (the old ones stop working). Needs the password and an app code. */
@@ -206,6 +236,17 @@ export class MfaService {
         where: { id: user.id },
         data: { totpLastStep: step, failedLoginCount: 0 },
       });
+      await this.audit.record(
+        {
+          event: 'auth.recovery_codes_renewed',
+          area: 'auth',
+          entityType: 'user',
+          entityId: user.id,
+          entityLabel: user.username,
+          summary: 'Made a new set of recovery codes; the old ones stopped working',
+        },
+        tx,
+      );
     });
     return recoveryCodes;
   }
@@ -227,6 +268,17 @@ export class MfaService {
     await this.checkTotp(auth, this.box.decrypt(user.totpSecret), code);
     return this.prisma.$transaction(async (tx) => {
       await tx.recoveryCode.deleteMany({ where: { userId: user.id } });
+      await this.audit.record(
+        {
+          event: 'auth.two_factor_disabled',
+          area: 'auth',
+          entityType: 'user',
+          entityId: user.id,
+          entityLabel: user.username,
+          summary: 'Turned off two-factor sign-in',
+        },
+        tx,
+      );
       return tx.user.update({
         where: { id: user.id },
         data: { totpSecret: null, totpEnabledAt: null, totpLastStep: null, failedLoginCount: 0 },
@@ -287,8 +339,16 @@ export class MfaService {
   }
 
   private async failed(auth: Authenticated, count: number, now: Date): Promise<never> {
-    if (await this.auth.afterFailure(auth.user.id, count, now)) {
+    const locked = await this.auth.afterFailure(auth.user.id, count, now);
+    await this.audit.record({
+      event: 'auth.two_factor_failed',
+      area: 'auth',
+      actor: auth,
+      summary: 'A wrong or already used two-factor code was entered',
+    });
+    if (locked) {
       await this.auth.revokeAllSessions(auth.user.id, 'too_many_attempts');
+      await this.auth.recordLockout(auth.user);
       throw this.auth.unauthenticated();
     }
     throw apiError(

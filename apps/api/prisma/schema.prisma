@@ -125,19 +125,20 @@ model RecoveryCode {
 /// may change them or add roles. See docs/PERMISSIONS.md.
 model Role {
   /// Lower-case key, never changed once created (users reference it).
-  key         String           @id
-  name        String
-  description String           @default("")
+  key            String           @id
+  name           String
+  description    String           @default("")
   /// Built in: cannot be deleted.
-  system      Boolean          @default(false)
+  system         Boolean          @default(false)
   /// Sees every project without being assigned (Admin and Director by default).
-  allProjects Boolean          @default(false) @map("all_projects")
+  allProjects    Boolean          @default(false) @map("all_projects")
   /// Users holding the role must use two-factor sign-in.
-  requiresMfa Boolean          @default(true) @map("requires_mfa")
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
-  permissions RolePermission[]
-  users       User[]
+  requiresMfa    Boolean          @default(true) @map("requires_mfa")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  permissions    RolePermission[]
+  users          User[]
+  approvalLevels ApprovalLevel[]
 
   @@map("roles")
 }
@@ -200,4 +201,178 @@ model ProjectAssignment {
   @@id([userId, projectId])
   @@index([projectId])
   @@map("project_assignments")
+}
+
+/// Append-only record of who viewed, created, changed, approved or exported what (Phase 4).
+/// The database refuses UPDATE, DELETE and TRUNCATE on this table (trigger in the migration).
+/// Actor and item names are copied in, so the record reads the same after a rename; there are
+/// no foreign keys, so nothing can remove or block a record.
+model AuditEvent {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Insertion order, given by the database. The log is read in this order; a gap would show
+  /// that a row went missing.
+  seq           BigInt   @unique @default(autoincrement())
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  /// Specific event key from packages/shared/src/audit/audit.ts (e.g. "user.deactivated").
+  event         String
+  /// view, create, edit, approve, delete, export, sign_in, sign_in_failed, sign_out, security.
+  action        String
+  /// A permission module key, or "auth".
+  area          String
+  actorId       String?  @map("actor_id") @db.Uuid
+  actorUsername String?  @map("actor_username")
+  actorName     String?  @map("actor_name")
+  actorRole     String?  @map("actor_role")
+  sessionId     String?  @map("session_id") @db.Uuid
+  entityType    String?  @map("entity_type")
+  entityId      String?  @map("entity_id")
+  entityLabel   String?  @map("entity_label")
+  summary       String
+  /// [{ field, from, to }]; never secrets (no password hashes, two-factor secrets or tokens).
+  changes       Json     @default("[]")
+  details       Json     @default("{}")
+  projectId     String?  @map("project_id") @db.Uuid
+  ipAddress     String?  @map("ip_address")
+  userAgent     String?  @map("user_agent")
+
+  @@index([occurredAt])
+  @@index([entityType, entityId])
+  @@index([actorId, occurredAt(sort: Desc)])
+  @@index([area, occurredAt(sort: Desc)])
+  @@map("audit_events")
+}
+
+/// The company's legal details (one row, id 1). Absent until first saved; demo data seeds one.
+model CompanyProfile {
+  id            Int      @id @default(1)
+  legalName     String   @map("legal_name")
+  tradeName     String?  @map("trade_name")
+  addressLine1  String   @map("address_line1")
+  addressLine2  String?  @map("address_line2")
+  city          String
+  /// GST state code, e.g. "27" for Maharashtra.
+  stateCode     String   @map("state_code")
+  pinCode       String   @map("pin_code")
+  gstin         String?
+  pan           String?
+  tan           String?
+  cin           String?
+  phone         String?
+  email         String?
+  website       String?
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  updatedByName String?  @map("updated_by_name")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("company_profile")
+}
+
+/// Branding shown in the app (one row, id 1). Absent means the neutral placeholders.
+model Branding {
+  id            Int       @id @default(1)
+  companyName   String    @map("company_name")
+  productName   String    @map("product_name")
+  logo          Bytes?
+  logoType      String?   @map("logo_type")
+  logoUpdatedAt DateTime? @map("logo_updated_at") @db.Timestamptz(3)
+  updatedById   String?   @map("updated_by_id") @db.Uuid
+  updatedByName String?   @map("updated_by_name")
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("branding")
+}
+
+/// Company security settings (one row, id 1). A null value uses the server default (env).
+model SecuritySettings {
+  id                 Int      @id @default(1)
+  webIdleMinutes     Int?     @map("web_idle_minutes")
+  webAbsoluteHours   Int?     @map("web_absolute_hours")
+  mobileIdleHours    Int?     @map("mobile_idle_hours")
+  mobileAbsoluteDays Int?     @map("mobile_absolute_days")
+  updatedById        String?  @map("updated_by_id") @db.Uuid
+  updatedByName      String?  @map("updated_by_name")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("security_settings")
+}
+
+/// How one document type is numbered. Keys come from DOCUMENT_TYPES in
+/// packages/shared/src/settings/numbering.ts; migrations insert the defaults.
+model NumberSeries {
+  key           String          @id
+  pattern       String
+  /// "yearly" (per financial year) or "never".
+  reset         String
+  /// "company" or "project".
+  scope         String
+  startAt       Int             @default(1) @map("start_at")
+  updatedById   String?         @map("updated_by_id") @db.Uuid
+  updatedByName String?         @map("updated_by_name")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  counters      NumberCounter[]
+  issued        IssuedNumber[]
+
+  @@map("number_series")
+}
+
+/// The last running number used, per series, period (financial year or "all") and scope
+/// (project id or "company"). Taken with an atomic upsert inside the document's transaction.
+model NumberCounter {
+  seriesKey String       @map("series_key")
+  series    NumberSeries @relation(fields: [seriesKey], references: [key], onDelete: Cascade)
+  period    String
+  scopeKey  String       @map("scope_key")
+  lastValue BigInt       @map("last_value")
+
+  @@id([seriesKey, period, scopeKey])
+  @@map("number_counters")
+}
+
+/// Every number ever issued. The primary key makes a repeated number impossible, whatever the
+/// series settings were changed to.
+model IssuedNumber {
+  seriesKey String       @map("series_key")
+  series    NumberSeries @relation(fields: [seriesKey], references: [key], onDelete: Restrict)
+  number    String
+  issuedAt  DateTime     @default(now()) @map("issued_at") @db.Timestamptz(3)
+
+  @@id([seriesKey, number])
+  @@map("issued_numbers")
+}
+
+/// One dated version of the approval limits for a kind of document (subject keys from
+/// APPROVAL_SUBJECTS in packages/shared/src/settings/approvals.ts). The version with the latest
+/// effective date on or before a document's date applies.
+model ApprovalPolicyVersion {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  subject       String
+  effectiveFrom DateTime        @map("effective_from") @db.Date
+  /// "single" or "chain".
+  mode          String
+  selfApproval  Boolean         @default(false) @map("self_approval")
+  note          String          @default("")
+  updatedById   String?         @map("updated_by_id") @db.Uuid
+  updatedByName String?         @map("updated_by_name")
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  levels        ApprovalLevel[]
+
+  @@unique([subject, effectiveFrom])
+  @@map("approval_policy_versions")
+}
+
+/// A level of an approval policy: a role and the largest amount it may approve (null = any).
+model ApprovalLevel {
+  versionId String                @map("version_id") @db.Uuid
+  version   ApprovalPolicyVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  position  Int
+  roleKey   String                @map("role_key")
+  role      Role                  @relation(fields: [roleKey], references: [key], onDelete: Restrict, onUpdate: Cascade)
+  /// Paise, inclusive. Null only on the last level.
+  upToPaise BigInt?               @map("up_to_paise")
+
+  @@id([versionId, position])
+  @@index([roleKey])
+  @@map("approval_levels")
 }
