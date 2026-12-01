@@ -60,6 +60,12 @@ const AUDITED_FIELDS = [
 /** Fields that duplicate checks look at; an edit re-checks only when one of them changes. */
 const IDENTITY_FIELDS = ['tallyName', 'legalName', 'gstin', 'pan', 'phone', 'email'] as const;
 
+/** Share-lock a group, so switching it off or deleting it waits for this save (and vice versa). */
+export async function lockGroup(tx: Tx, groupId: string): Promise<void> {
+  if (!UUID.test(groupId)) return;
+  await tx.$queryRaw`SELECT id FROM party_groups WHERE id = ${groupId}::uuid FOR SHARE`;
+}
+
 export function partyNotFound() {
   return apiError(HttpStatus.NOT_FOUND, PARTY_ERROR_CODES.notFound, 'There is no such party.');
 }
@@ -258,6 +264,7 @@ export class PartiesService {
     const req = withGstinDefaults(input);
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await lockGroup(tx, req.groupId);
         const groups = await loadGroups(tx);
         const group = checkGroup(groups, req.groupId, req);
         await checkTdsCategory(tx, req.tdsCategory);
@@ -291,6 +298,13 @@ export class PartiesService {
       });
     } catch (e) {
       if (isKnown(e, 'P2002')) uniqueClash(e);
+      if (isKnown(e, 'P2003')) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          PARTY_ERROR_CODES.badGroup,
+          'The group or TDS category was just changed by someone else. Reload and try again.',
+        );
+      }
       throw e;
     }
   }
@@ -321,9 +335,18 @@ export class PartiesService {
         });
         if (merged.pan !== before.pan) fields.pan = merged.pan;
         if (merged.stateCode !== before.stateCode) fields.stateCode = merged.stateCode;
+        if (merged.groupId !== before.groupId || (active === true && !before.active)) {
+          await lockGroup(tx, merged.groupId);
+        }
         const problems = partyProblems(merged);
         if (problems.length) throw validationFailed(problems.map((p) => `${p.path}: ${p.message}`));
-        checkGroup(groups, merged.groupId, merged, merged.groupId === before.groupId);
+        // Switching a party back on needs its group switched on too.
+        checkGroup(
+          groups,
+          merged.groupId,
+          merged,
+          merged.groupId === before.groupId && !(active === true && !before.active),
+        );
         await checkTdsCategory(tx, merged.tdsCategory, merged.tdsCategory === before.tdsCategory);
         if (IDENTITY_FIELDS.some((f) => fields[f] !== undefined && fields[f] !== before[f])) {
           // Only the changed fields can raise new soft matches; hard ones always count.
@@ -391,6 +414,13 @@ export class PartiesService {
       });
     } catch (e) {
       if (isKnown(e, 'P2002')) uniqueClash(e);
+      if (isKnown(e, 'P2003')) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          PARTY_ERROR_CODES.badGroup,
+          'The group or TDS category was just changed by someone else. Reload and try again.',
+        );
+      }
       throw e;
     }
   }
@@ -487,9 +517,37 @@ export class PartiesService {
       if (!target.active) throw refuse(`${target.tallyName} is switched off. Switch it on first.`);
 
       // Everything that points at a party moves to the kept one. Later phases add their tables.
-      const projects = await tx.project.updateMany({
+      const projects = await tx.project.findMany({
         where: { clientPartyId: id },
-        data: { clientPartyId: req.intoId },
+        select: { id: true, code: true, name: true },
+      });
+      if (projects.length) {
+        await tx.project.updateMany({
+          where: { id: { in: projects.map((p) => p.id) } },
+          data: { clientPartyId: req.intoId },
+        });
+      }
+      for (const p of projects) {
+        await this.audit.record(
+          {
+            event: 'project.updated',
+            area: 'projects',
+            summary: `Changed project ${p.code}: client ${source.tallyName} merged into ${target.tallyName}`,
+            entityType: 'project',
+            entityId: p.id,
+            entityLabel: `${p.code} ${p.name}`,
+            projectId: p.id,
+            changes: [{ field: 'clientPartyName', from: source.tallyName, to: target.tallyName }],
+            details: { partyMerge: true },
+          },
+          tx,
+        );
+      }
+      // The duplicate's bank accounts are switched off, so nobody pays to them by mistake; they
+      // stay on record for history (A92).
+      const banks = await tx.partyBankAccount.updateMany({
+        where: { partyId: id, active: true },
+        data: { active: false, primary: false },
       });
 
       const groups = await loadGroups(tx);
@@ -531,8 +589,8 @@ export class PartiesService {
             keptPartyId: req.intoId,
             keptParty: target.tallyName,
             reason: req.reason,
-            projectsMoved: projects.count,
-            bankAccountsLeftOnMergedParty: source._count?.bankAccounts ?? 0,
+            projectsMoved: projects.map((p) => p.code),
+            bankAccountsSwitchedOff: banks.count,
             by: auth.user.username,
           },
         },

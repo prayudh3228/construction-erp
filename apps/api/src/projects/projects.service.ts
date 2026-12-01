@@ -563,6 +563,9 @@ export class ProjectsService {
 
 /** A project's client must be an active debtor party that was not merged away. */
 async function assertUsableClient(tx: Tx, partyId: string): Promise<string> {
+  // A share lock: a merge or switch-off of this party waits for the project save, and the other
+  // way round, so no project can end up pointing at a party merged away meanwhile.
+  await tx.$queryRaw`SELECT id FROM parties WHERE id = ${partyId}::uuid FOR SHARE`;
   const party = await tx.party.findUnique({ where: { id: partyId } });
   if (!party || !party.active || party.mergedIntoId || !party.isDebtor) {
     throw apiError(

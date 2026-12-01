@@ -5,7 +5,7 @@ import { type Constitution, type GstRegistration } from '../parties/parties.js';
  * FAKE party master demo data (Phase 6). Every name is invented. The PANs all start with "ZZZ"
  * and carry the serial 0000, which the income-tax department does not issue, so none can be a
  * real PAN; GSTINs are built from those PANs with a correct check character only so the screens
- * show the format. Bank details use the made-up IFSC prefix DEMO and zero-filled numbers.
+ * show the format. Phone numbers start with 00000 (not a real number range). Bank details use the made-up IFSC prefix DEMO and zero-filled numbers.
  */
 
 /** A fake GSTIN for a fake PAN (state code + PAN + 1 + Z + check character). */
@@ -58,7 +58,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: 'ZZZCA0000Z',
     stateCode: '27',
     city: 'Pune',
-    phone: '+91 98000 00001',
+    phone: '+91 00000 00001',
     email: 'accounts@cement.example.com',
     creditPeriodDays: 30,
     tdsCategory: 'goods',
@@ -80,7 +80,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: 'ZZZCB0000Z',
     stateCode: '24',
     city: 'Ahmedabad',
-    phone: '+91 98000 00002',
+    phone: '+91 00000 00002',
     email: 'sales@steel.example.com',
     creditPeriodDays: 45,
     tdsCategory: 'goods',
@@ -96,7 +96,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: null,
     stateCode: '27',
     city: 'Nashik',
-    phone: '+91 98000 00003',
+    phone: '+91 00000 00003',
     email: null,
     creditPeriodDays: 15,
     tdsCategory: null,
@@ -112,7 +112,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: 'ZZZPC0000Z',
     stateCode: '27',
     city: 'Pune',
-    phone: '+91 98000 00004',
+    phone: '+91 00000 00004',
     email: null,
     creditPeriodDays: 7,
     tdsCategory: 'contractor',
@@ -150,7 +150,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: 'ZZZFE0000Z',
     stateCode: '27',
     city: 'Aurangabad',
-    phone: '+91 98000 00006',
+    phone: '+91 00000 00006',
     email: null,
     creditPeriodDays: 30,
     tdsCategory: 'rent_machinery',
@@ -166,7 +166,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: 'ZZZPG0000Z',
     stateCode: '27',
     city: 'Kolhapur',
-    phone: '+91 98000 00007',
+    phone: '+91 00000 00007',
     email: null,
     creditPeriodDays: 0,
     tdsCategory: 'goods',
@@ -233,7 +233,7 @@ export const DEMO_PARTIES: readonly DemoParty[] = [
     pan: null,
     stateCode: '27',
     city: 'Nashik',
-    phone: '+91 98000 00011',
+    phone: '+91 00000 00011',
     email: null,
     creditPeriodDays: null,
     tdsCategory: null,

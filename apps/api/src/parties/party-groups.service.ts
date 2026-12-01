@@ -43,6 +43,7 @@ export class PartyGroupsService {
   async create(req: CreatePartyGroupRequest): Promise<PartyGroup> {
     try {
       return await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM party_groups WHERE id = ${req.parentId}::uuid FOR SHARE`;
         const groups = await loadGroups(tx);
         const parent = groups.find((g) => g.id === req.parentId);
         if (!parent) throw groupNotFound();

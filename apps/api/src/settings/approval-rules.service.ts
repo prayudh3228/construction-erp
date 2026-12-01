@@ -30,6 +30,7 @@ import { type Authenticated, AuthService } from '../auth/auth.service';
 import { CLOCK, type Clock } from '../auth/clock';
 import { apiError } from '../common/api-error';
 import { Prisma } from '../generated/prisma/client';
+import { UUID } from '../common/db';
 import { PrismaService } from '../prisma/prisma.service';
 import { type approvalPolicyInputSchema } from '@erp/shared';
 
@@ -262,7 +263,7 @@ export class ApprovalRulesService {
 
   /** The version locked for a change, refused when it is history. */
   private async lockEditable(tx: Prisma.TransactionClient, id: string): Promise<VersionRow> {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) throw versionNotFound();
+    if (!UUID.test(id)) throw versionNotFound();
     await tx.$queryRaw`SELECT id FROM approval_policy_versions WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.approvalPolicyVersion.findUnique({ where: { id }, ...WITH_LEVELS });
     if (!row) throw versionNotFound();
@@ -284,7 +285,7 @@ export class ApprovalRulesService {
     password: string,
   ): Promise<ApprovalVersionView> {
     const existing = await this.prisma.approvalPolicyVersion.findUnique({
-      where: { id: /^[0-9a-f-]{36}$/i.test(id) ? id : '00000000-0000-0000-0000-000000000000' },
+      where: { id: UUID.test(id) ? id : '00000000-0000-0000-0000-000000000000' },
       select: { subject: true },
     });
     if (!existing) throw versionNotFound();

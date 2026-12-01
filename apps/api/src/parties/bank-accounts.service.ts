@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   type BankAccount,
   type CreateBankAccountRequest,
+  hasGrant,
   maskAccountNumber,
   PARTY_ERROR_CODES,
   type UpdateBankAccountRequest,
@@ -133,7 +134,12 @@ export class BankAccountsService {
             HttpStatus.CONFLICT,
             PARTY_ERROR_CODES.possibleDuplicate,
             'Another party already has this bank account number. Check it, then save again if it is right.',
-            others.map((name) => `Same bank account number as ${name}`),
+            // Names only for someone who may see the party list.
+            hasGrant(auth.role.grants, 'parties', 'view')
+              ? others.map((name) => `Same bank account number as ${name}`)
+              : [
+                  `Same bank account number as ${others.length} other ${others.length === 1 ? 'party' : 'parties'}`,
+                ],
           );
         }
         const first = (await tx.partyBankAccount.count({ where: { partyId, active: true } })) === 0;
@@ -175,7 +181,7 @@ export class BankAccountsService {
         throw apiError(
           HttpStatus.CONFLICT,
           PARTY_ERROR_CODES.possibleDuplicate,
-          'This party already has this bank account.',
+          'This party already has this bank account number (perhaps switched off). Switch that account on instead.',
         );
       }
       throw e;
@@ -192,6 +198,13 @@ export class BankAccountsService {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM parties WHERE id = ${partyId}::uuid FOR UPDATE`;
       const party = await this.party(tx, partyId);
+      if (party.mergedIntoId) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          PARTY_ERROR_CODES.merged,
+          'This party was merged into another one; its bank accounts stay switched off.',
+        );
+      }
       const row = await tx.partyBankAccount.findFirst({ where: { id: accountId, partyId } });
       if (!row) throw accountNotFound();
       const before = toView(row);

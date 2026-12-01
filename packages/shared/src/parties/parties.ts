@@ -356,15 +356,14 @@ export type CreatePartyInput = z.input<typeof createPartyRequestSchema>;
  * An edit. `expectedUpdatedAt` is the `updatedAt` the editor saw (409 when someone saved in
  * between). Switching a party off keeps it for history; it disappears from pickers.
  */
-export const updatePartyRequestSchema = partyFieldsSchema
-  .partial()
-  .extend({
-    active: z.boolean().optional(),
-    inactiveReason: optionalText(300),
-    acceptDuplicates: z.boolean().optional(),
-    expectedUpdatedAt: z.iso.datetime(),
-  })
-  .superRefine(addProblems);
+export const updatePartyRequestSchema = partyFieldsSchema.partial().extend({
+  active: z.boolean().optional(),
+  inactiveReason: optionalText(300),
+  acceptDuplicates: z.boolean().optional(),
+  expectedUpdatedAt: z.iso.datetime(),
+});
+// No cross-field rules here: an edit sends only what changed, so the API checks the rules on the
+// party as it will be after the edit (partyProblems on the merged record).
 export type UpdatePartyRequest = z.output<typeof updatePartyRequestSchema>;
 export type UpdatePartyInput = z.input<typeof updatePartyRequestSchema>;
 
@@ -434,8 +433,6 @@ export function describeDuplicate(d: PartyDuplicate): string {
 
 /** Words that do not tell two businesses apart ("M/s", "Pvt", "Ltd", "and" ...). */
 const NOISE_WORDS = new Set([
-  'm',
-  's',
   'ms',
   'messrs',
   'the',
@@ -450,9 +447,6 @@ const NOISE_WORDS = new Set([
   'corp',
   'corporation',
   'inc',
-  'india',
-  'enterprises',
-  'enterprise',
 ]);
 
 /**
@@ -463,6 +457,8 @@ const NOISE_WORDS = new Set([
 export function partyMatchKey(name: string): string {
   const words = name
     .toLowerCase()
+    // "M/s" and "Messrs" mean nothing; single initials (A. M. Patel) are kept.
+    .replace(/(^|[^\p{L}])m\s*\/\s*s\b\.?/gu, '$1 ')
     .replace(/&/g, ' and ')
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .split(' ')

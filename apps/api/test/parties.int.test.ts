@@ -480,6 +480,10 @@ describe('merging parties', () => {
     const kept = await as(finance).get(`/parties/${keep.body.id}`);
     expect(kept.body).toMatchObject({ isCreditor: true, isDebtor: true, projectCount: 1 });
     expect(await lastAudit('party.merged')).toMatchObject({ entityId: dup.body.id });
+    expect(await lastAudit('project.updated')).toMatchObject({
+      entityId: project.body.id,
+      changes: [{ field: 'clientPartyName', from: `${NAME} Hotel Duplicate`, to: `${NAME} Hotel` }],
+    });
 
     // Final: no edits, no switching on, no second merge, nothing merges into it.
     const edit = await as(finance).patch(`/parties/${dup.body.id}`, {
@@ -523,6 +527,53 @@ describe('merging parties', () => {
         })
       ).status,
     ).toBe(403);
+  });
+
+  it("switches the duplicate's bank accounts off and keeps them off", async () => {
+    const finance = await makeUser('finance');
+    const keep = await as(finance).post('/parties', party('Lambda'));
+    const dup = await as(finance).post('/parties', party('Lambda Two'));
+    const acc = await as(finance).post(`/parties/${dup.body.id}/bank-accounts`, {
+      accountName: 'L',
+      accountNumber: '000000004321',
+      ifsc: 'DEMO0000432',
+      bankName: 'Demo',
+    });
+    const fresh = await as(finance).get(`/parties/${dup.body.id}`);
+    await as(finance).post(`/parties/${dup.body.id}/merge`, {
+      intoId: keep.body.id,
+      reason: 'dup',
+      expectedUpdatedAt: fresh.body.updatedAt,
+    });
+    const list = await as(finance).get(`/parties/${dup.body.id}/bank-accounts`);
+    expect(list.body).toEqual([
+      expect.objectContaining({ id: acc.body.id, active: false, primary: false }),
+    ]);
+    const on = await as(finance).patch(`/parties/${dup.body.id}/bank-accounts/${acc.body.id}`, {
+      active: true,
+    });
+    expect(on.status).toBe(409);
+    expect(on.body.code).toBe('PARTY_MERGED');
+  });
+
+  it('does not switch a party on inside a switched-off group', async () => {
+    const finance = await makeUser('finance');
+    const g = await as(finance).post('/party-groups', {
+      name: `${GROUP} Sleep`,
+      parentId: creditors,
+    });
+    const p = await as(finance).post('/parties', { ...party('Sleeper'), groupId: g.body.id });
+    const off = await as(finance).patch(`/parties/${p.body.id}`, {
+      active: false,
+      expectedUpdatedAt: p.body.updatedAt,
+    });
+    await as(finance).patch(`/party-groups/${g.body.id}`, { active: false });
+    const on = await as(finance).patch(`/parties/${p.body.id}`, {
+      active: true,
+      expectedUpdatedAt: off.body.updatedAt,
+    });
+    expect(on.status).toBe(409);
+    expect(on.body.code).toBe('PARTY_BAD_GROUP');
   });
 
   it('refuses to merge into a switched-off party', async () => {
@@ -624,6 +675,22 @@ describe('bank accounts (sensitive)', () => {
       acceptDuplicates: true,
     });
     expect(twice.status).toBe(409);
+  });
+
+  it('answers 404 or 400, not 500, for ids that only look like UUIDs', async () => {
+    const finance = await makeUser('finance');
+    const fake = 'a'.repeat(36);
+    expect((await as(finance).get(`/parties/${fake}`)).status).toBeOneOf([400, 404]);
+    expect((await as(finance).patch(`/parties/${fake}/bank-accounts/${fake}`, {})).status).toBe(
+      404,
+    );
+    const admin = await makeUser('admin');
+    expect((await as(admin).get(`/admin/audit/${fake}`)).status).toBeOneOf([400, 404]);
+    expect((await as(admin).get(`/admin/audit/${'-'.repeat(36)}`)).status).toBeOneOf([400, 404]);
+    expect(
+      (await as(admin).patch(`/admin/approval-rules/${fake}`, { note: 'x' })).status,
+    ).toBeOneOf([400, 404]);
+    expect((await as(admin).delete(`/admin/approval-rules/${fake}`)).status).toBeOneOf([400, 404]);
   });
 
   it('is hidden from Purchase, and the Director may view but not add', async () => {
@@ -787,6 +854,10 @@ describe('bulk import', () => {
     expect(victor.bankAccounts).toHaveLength(1);
     expect(victor.bankAccounts[0]!.numberEncrypted).toMatch(/^v1:/);
     expect(await lastAudit('party.imported')).toMatchObject({ actorId: finance.id });
+    expect(await lastAudit('partybank.created')).toMatchObject({
+      area: 'vendor_bank_details',
+      entityId: victor.id,
+    });
     expect(await prisma.party.count({ where: { tallyName: `${NAME} Xray` } })).toBe(0);
   });
 
@@ -820,7 +891,12 @@ describe('bulk import', () => {
       dryRun: true,
       rows: Array.from({ length: 500 }, (_, i) => ({
         line: i + 2,
-        values: { tallyName: `${NAME} Bulk ${i}`, legalName: 'B', group: 'Nope', notes: 'n'.repeat(900) },
+        values: {
+          tallyName: `${NAME} Bulk ${i}`,
+          legalName: 'B',
+          group: 'Nope',
+          notes: 'n'.repeat(900),
+        },
       })),
     });
     expect(full.status).toBe(200);

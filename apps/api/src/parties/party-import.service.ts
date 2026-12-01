@@ -94,6 +94,8 @@ export class PartyImportService {
     const mayAddBank = hasGrant(auth.role.grants, 'vendor_bank_details', 'create');
 
     const work = async (tx: Tx) => {
+      // Groups cannot be switched off or removed while the import saves (a short table).
+      if (!req.dryRun) await tx.$queryRaw`SELECT id FROM party_groups FOR SHARE`;
       const prepared = await this.prepare(tx, req.rows, mayAddBank);
       const result = (rows: Row[], created: number): PartyImportResult => ({
         dryRun: req.dryRun,
@@ -128,9 +130,30 @@ export class PartyImportService {
           },
         });
         if (p.bank) {
-          await tx.partyBankAccount.create({
+          const account = await tx.partyBankAccount.create({
             data: { ...this.banks.newAccountData(p.bank, row.id, auth.user.id), primary: true },
           });
+          const masked = `XXXX${p.bank.accountNumber.slice(-4)}`;
+          await this.audit.record(
+            {
+              event: 'partybank.created',
+              area: 'vendor_bank_details',
+              summary: `Added bank account ${masked} (${account.ifsc}) to party ${row.tallyName} (import, line ${p.line})`,
+              entityType: 'party',
+              entityId: row.id,
+              entityLabel: row.tallyName,
+              details: {
+                bankAccountId: account.id,
+                account: masked,
+                ifsc: account.ifsc,
+                bankName: account.bankName,
+                accountName: account.accountName,
+                primary: true,
+                import: true,
+              },
+            },
+            tx,
+          );
         }
         await this.audit.record(
           {

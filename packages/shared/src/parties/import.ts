@@ -19,15 +19,15 @@ import {
  */
 
 export const PARTY_IMPORT_COLUMNS = [
-  { key: 'tallyName', header: 'Tally ledger name', aliases: ['ledger name', 'tally name', 'name'] },
+  { key: 'tallyName', header: 'Tally ledger name', aliases: ['ledger name', 'tally name'] },
   {
     key: 'legalName',
     header: 'Legal name',
     aliases: ['gst name', 'legal/gst name', 'legal name (gst)'],
   },
   { key: 'group', header: 'Group', aliases: ['under', 'party group', 'tally group'] },
-  { key: 'creditor', header: 'Creditor', aliases: ['is creditor', 'vendor'] },
-  { key: 'debtor', header: 'Debtor', aliases: ['is debtor', 'customer'] },
+  { key: 'creditor', header: 'Creditor', aliases: ['is creditor'] },
+  { key: 'debtor', header: 'Debtor', aliases: ['is debtor'] },
   { key: 'constitution', header: 'Constitution', aliases: ['type of party', 'entity type'] },
   {
     key: 'gstRegistration',
@@ -98,15 +98,25 @@ export function mapPartyImportHeader(cells: readonly unknown[]): (PartyImportCol
   });
 }
 
+/** What a number too long for Excel turns into (fails every number check, with a hint). */
+export const IMPORT_NUMBER_TOO_LONG = 'number too long for Excel: format this column as Text';
+
 /** A cell as text: numbers without exponent or float noise, dates as ISO, empty as ''. */
 export function importCellText(cell: unknown): string {
   if (cell === null || cell === undefined) return '';
   if (typeof cell === 'number') {
-    return Number.isInteger(cell) ? BigInt(Math.trunc(cell)).toString() : String(cell);
+    // Excel keeps 15 significant digits: a longer number (an account number typed as a number)
+    // has already lost digits, so it becomes a note that fails validation instead of saving
+    // wrong digits. Format such columns as Text in Excel.
+    if (Number.isInteger(cell) && !Number.isSafeInteger(cell)) return IMPORT_NUMBER_TOO_LONG;
+    return String(cell);
   }
   if (cell instanceof Date) return cell.toISOString().slice(0, 10);
   if (typeof cell === 'boolean') return cell ? 'Yes' : 'No';
-  return String(cell).trim();
+  const text = String(cell).trim();
+  // Our CSV export puts an apostrophe before text starting with = + - @ (so Excel never runs
+  // it); take it off again, so an exported phone like +91 ... comes back as it was.
+  return /^'[=+\-@]/.test(text) ? text.slice(1) : text;
 }
 
 export type PartyImportRow = Partial<Record<PartyImportColumn, string>>;

@@ -107,6 +107,12 @@ export function restoreSession(): Promise<void> {
           // Nothing to open with; keep the token so the next launch can try again.
           return;
         }
+        // Past the session's absolute end the server has ended it anyway: do not open offline.
+        if (Date.parse(profile.session.absoluteExpiresAt) <= Date.now()) {
+          await forgetStoredSignIn();
+          signInNoticeStore.set(SESSION_ENDED_NOTICE);
+          return;
+        }
         if (sessionStore.get()) return;
         token = saved;
         sessionStore.set(toSession(profile, true));

@@ -5,6 +5,7 @@ import {
   createPartyRequestSchema,
   describeDuplicate,
   describePartyGroups,
+  IMPORT_NUMBER_TOO_LONG,
   importCellText,
   mapPartyImportHeader,
   maskAccountNumber,
@@ -50,6 +51,16 @@ describe('names', () => {
   it('keys names for same-name checks: tidied and lower-cased', () => {
     expect(nameKey('  Demo   STEEL  Traders ')).toBe('demo steel traders');
     expect(nameKey('Demo Steel Traders')).toBe(nameKey('demo steel   traders'));
+  });
+});
+
+describe('partyMatchKey keeps different businesses apart', () => {
+  it('keeps initials and words like India or Enterprises', () => {
+    expect(partyMatchKey('A. M. Patel')).not.toBe(partyMatchKey('A. S. Patel'));
+    expect(partyMatchKey('S K Constructions')).not.toBe(partyMatchKey('M K Constructions'));
+    expect(partyMatchKey('Tata Steel India')).not.toBe(partyMatchKey('Tata Steel'));
+    expect(partyMatchKey('M/s. Sharma Traders')).toBe(partyMatchKey('Sharma Traders'));
+    expect(partyMatchKey('Messrs Sharma Traders')).toBe(partyMatchKey('Sharma Traders'));
   });
 });
 
@@ -357,7 +368,9 @@ describe('import header and cells', () => {
 
   it('turns cells into text: integers without exponent, decimals, dates, booleans, empty', () => {
     expect(importCellText(123456789012)).toBe('123456789012');
-    expect(importCellText(1e21)).toBe('1000000000000000000000');
+    // Beyond Excel's precision the digits are already wrong: flagged, never saved.
+    expect(importCellText(1e21)).toBe(IMPORT_NUMBER_TOO_LONG);
+    expect(importCellText(1234567890123456768)).toBe(IMPORT_NUMBER_TOO_LONG);
     expect(importCellText(12.5)).toBe('12.5');
     expect(importCellText(new Date(Date.UTC(2026, 11, 1)))).toBe('2026-12-01');
     expect(importCellText(true)).toBe('Yes');
