@@ -278,7 +278,10 @@ describe('every real route', () => {
     const guarded = realRoutes().filter((r) => r.permission);
     const mismatches: string[] = [];
     for (const route of guarded) {
-      const path = route.path.replace(':id', ZERO_ID).replace(':blockId', ZERO_ID).replace(':key', 'zz_no_such_role');
+      const path = route.path
+        .replace(':id', ZERO_ID)
+        .replace(':blockId', ZERO_ID)
+        .replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;
         const req = http()
