@@ -21,6 +21,7 @@ import { CLOCK, type Clock } from '../auth/clock';
 import { apiError } from '../common/api-error';
 import { Prisma, type Project, type ProjectBlock as BlockRow } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { COST_CODE_LOCK } from './cost-codes.service';
 
 type Tx = Prisma.TransactionClient;
 type ProjectRow = Project & { _count?: { blocks: number; costCodes: number } };
@@ -148,7 +149,15 @@ export class ProjectsService {
     lock = false,
   ): Promise<ProjectRow> {
     if (!UUID.test(id)) throw projectNotFound();
-    if (lock) await db.$queryRaw`SELECT id FROM projects WHERE id = ${id}::uuid FOR UPDATE`;
+    // Check visibility before locking, so nobody can hold a lock on a project hidden from them.
+    if (lock) {
+      const seen = await db.project.findFirst({
+        where: { id, ...this.access.projectWhere(auth) },
+        select: { id: true },
+      });
+      if (!seen) throw projectNotFound();
+      await db.$queryRaw`SELECT id FROM projects WHERE id = ${id}::uuid FOR UPDATE`;
+    }
     const found = await db.project.findFirst({
       where: { id, ...this.access.projectWhere(auth) },
       include: COUNTS,
@@ -363,6 +372,8 @@ export class ProjectsService {
   async remove(auth: Authenticated, id: string): Promise<void> {
     try {
       await this.prisma.$transaction(async (tx) => {
+        // Cost-code changes queue behind this lock; take it so none lands mid-delete.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${COST_CODE_LOCK})`;
         const row = await this.visible(tx, auth, id, true);
         if (row.status !== 'PLANNED') {
           throw deleteRefused('Only a planned project can be deleted. Put it on hold instead.');

@@ -676,3 +676,100 @@ describe('CSV exports', () => {
     expect(await lastAudit('costcode.exported')).toMatchObject({ actorId: planning.id });
   });
 });
+
+describe('review follow-ups', () => {
+  it('a clash with a hidden project does not name that project', async () => {
+    const director = await makeUser('director');
+    const { body: hidden } = await as(director).post('/projects', { ...PROJECT, code: newCode() });
+    const planning = await makeUser('planning');
+    await as(planning).post('/cost-codes', { code: COST, name: 'Test heading' });
+    await prisma.costCode.create({
+      data: {
+        projectId: hidden.id,
+        code: `${COST}.70`,
+        name: 'Hidden',
+        parentId: (await prisma.costCode.findFirst({ where: { code: COST, projectId: null } }))!.id,
+      },
+    });
+    const res = await as(planning).post('/cost-codes', { code: `${COST}.70`, name: 'Std' });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(`Cannot add it: a project already uses ${COST}.70.`);
+    expect(res.body.message).not.toContain(hidden.code);
+  });
+    expect(seen.body.message).not.toContain(hidden.code);
+  });
+
+  it('refuses a code under a switched-off heading', async () => {
+    const planning = await makeUser('planning');
+    const head = (await as(planning).post('/cost-codes', { code: COST, name: 'Test heading' }))
+      .body;
+    await as(planning).patch(`/cost-codes/${head.id}`, { active: false });
+    const res = await as(planning).post('/cost-codes', { code: `${COST}.01`, name: 'Under off' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('COST_CODE_BAD_PARENT');
+  });
+
+  it('refuses deleting a standard heading with standard codes under it; deletes a leaf', async () => {
+    const planning = await makeUser('planning');
+    const head = (await as(planning).post('/cost-codes', { code: COST, name: 'Test heading' }))
+      .body;
+    const leaf = (await as(planning).post('/cost-codes', { code: `${COST}.01`, name: 'Leaf' }))
+      .body;
+    expect((await as(planning).delete(`/cost-codes/${head.id}`)).body.code).toBe(
+      'COST_CODE_HAS_CHILDREN',
+    );
+    expect((await as(planning).delete(`/cost-codes/${leaf.id}`)).status).toBe(204);
+    expect(await lastAudit('costcode.deleted')).toMatchObject({ entityId: leaf.id });
+  });
+
+  it('own=true needs a project; bad and NUL input answer 400, not 500', async () => {
+    const planning = await makeUser('planning');
+    expect((await as(planning).get('/cost-codes?own=true')).status).toBe(400);
+    expect((await as(planning).get('/cost-codes?projectId=nope')).status).toBe(400);
+    const nul = await as(planning).post('/projects', {
+      ...PROJECT,
+      code: newCode(),
+      name: 'A\u0000B',
+    });
+    expect(nul.status).toBe(400);
+    const { body: p } = await as(planning).post('/projects', { ...PROJECT, code: newCode() });
+    for (const body of [{ name: '' }, { name: null }, { city: '  ' }]) {
+      const res = await as(planning).patch(`/projects/${p.id}`, {
+        ...body,
+        expectedUpdatedAt: p.updatedAt,
+      });
+      expect(res.status, JSON.stringify(body)).toBe(400);
+    }
+  });
+
+  it("a block can't be deleted through another project's id", async () => {
+    const planning = await makeUser('planning');
+    const { body: p } = await as(planning).post('/projects', { ...PROJECT, code: newCode() });
+    const { body: q } = await as(planning).post('/projects', { ...PROJECT, code: newCode() });
+    const block = (
+      await as(planning).post(`/projects/${p.id}/blocks`, { code: 'A', name: 'A', kind: 'tower' })
+    ).body;
+    expect((await as(planning).delete(`/projects/${q.id}/blocks/${block.id}`)).status).toBe(404);
+    expect(await prisma.projectBlock.findUnique({ where: { id: block.id } })).not.toBeNull();
+  });
+
+  it('a later status change cannot be dated before the actual start', async () => {
+    const director = await makeUser('director');
+    let { body: p } = await as(director).post('/projects', { ...PROJECT, code: newCode() });
+    p = (
+      await as(director).post(`/projects/${p.id}/status`, {
+        status: 'active',
+        date: '2026-11-20',
+        expectedUpdatedAt: p.updatedAt,
+      })
+    ).body;
+    const res = await as(director).post(`/projects/${p.id}/status`, {
+      status: 'on_hold',
+      reason: 'Rain',
+      date: '2026-11-19',
+      expectedUpdatedAt: p.updatedAt,
+    });
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/before the day the project started/);
+  });
+});

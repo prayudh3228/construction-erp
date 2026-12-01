@@ -166,6 +166,9 @@ export function statusChangeProblem(
     return `A ${PROJECT_STATUS_LABELS[from].toLowerCase()} project cannot be changed to ${PROJECT_STATUS_LABELS[to].toLowerCase()}.`;
   }
   if (change.date > today) return 'The date cannot be in the future.';
+  if (project.actualStart && change.date < project.actualStart) {
+    return 'The date is before the day the project started.';
+  }
   if (statusChangeNeedsReason(from, to) && !change.reason?.trim()) {
     return 'Write down the reason.';
   }
@@ -174,9 +177,6 @@ export function statusChangeProblem(
   }
   if (to === 'completed' && !project.actualStart) {
     return 'The project never started, so it cannot be completed. Start it first.';
-  }
-  if (to === 'completed' && project.actualStart && change.date < project.actualStart) {
-    return 'The completion date is before the day the project started.';
   }
   return null;
 }

@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * One lock for every cost-code change: the "no project code repeats a standard code" rule spans
  * rows that no single index covers, so changes queue up behind each other (they are rare).
  */
-const COST_CODE_LOCK = 0x45_52_50_05; // "ERP" + phase 5
+export const COST_CODE_LOCK = 0x45_52_50_05; // "ERP" + phase 5
 
 function notFound() {
   return apiError(
@@ -91,7 +91,18 @@ export class CostCodesService {
           },
           include: { project: { select: { code: true } } },
         });
-        if (clash) throw codeTaken(req.code, clash.project?.code ?? null, projectId === null);
+        if (clash) {
+          // Name the clashing project only if this person may see it (hidden ones look absent).
+          const shown =
+            clash.projectId && (await this.access.canSee(auth, clash.projectId))
+              ? (clash.project?.code ?? null)
+              : null;
+          throw codeTaken(
+            req.code,
+            clash.projectId ? (shown ?? 'hidden') : null,
+            projectId === null,
+          );
+        }
 
         const parentCode = costCodeParentCode(req.code);
         let parentId: string | null = null;
@@ -109,6 +120,13 @@ export class CostCodesService {
               projectId
                 ? `Add the heading ${parentCode} first (to the standard list or to this project).`
                 : `Add the heading ${parentCode} to the standard list first.`,
+            );
+          }
+          if (!parent.active) {
+            throw apiError(
+              HttpStatus.CONFLICT,
+              COST_CODE_ERROR_CODES.badParent,
+              `The heading ${parentCode} is switched off. Switch it on first.`,
             );
           }
           parentId = parent.id;
@@ -147,6 +165,8 @@ export class CostCodesService {
       });
     } catch (e) {
       if (isKnown(e, 'P2002')) throw codeTaken(req.code, null, projectId === null);
+      // The project (or heading) was deleted while this was being saved.
+      if (isKnown(e, 'P2003')) throw notFound();
       throw e;
     }
   }
@@ -199,7 +219,7 @@ export class CostCodesService {
             HttpStatus.CONFLICT,
             COST_CODE_ERROR_CODES.hasChildren,
             row.projectId === null
-              ? `${row.code} is a heading with codes under it (here or in a project). Delete those first, or switch it off.`
+              ? `${row.code} is a heading with codes under it (here or in projects). Delete those first, or switch it off.`
               : `${row.code} is a heading with codes under it. Delete those first, or switch it off.`,
           );
         }
@@ -279,9 +299,11 @@ function toView(
 
 function codeTaken(code: string, inProject: string | null, standard: boolean) {
   const where = standard
-    ? inProject
-      ? `project ${inProject} already uses ${code}`
-      : `${code} is already a standard code`
+    ? inProject === 'hidden'
+      ? `a project already uses ${code}`
+      : inProject
+        ? `project ${inProject} already uses ${code}`
+        : `${code} is already a standard code`
     : `${code} is already a standard code or one of this project's codes`;
   return apiError(HttpStatus.CONFLICT, COST_CODE_ERROR_CODES.codeTaken, `Cannot add it: ${where}.`);
 }
