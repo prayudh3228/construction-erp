@@ -118,7 +118,8 @@ export function describePartyGroups<
   for (const g of groups) {
     const chain: G[] = [];
     let at: G | undefined = g;
-    while (at && chain.length <= PARTY_GROUP_MAX_DEPTH) {
+    // The bound only guards against a loop (the database prevents them and limits depth).
+    while (at && chain.length <= 50) {
       chain.unshift(at);
       at = at.parentId ? byId.get(at.parentId) : undefined;
     }
@@ -186,7 +187,7 @@ export function panConstitutionWarning(
   if (!pan || !PAN_PATTERN.test(pan) || !letters) return null;
   const fourth = pan[3]!;
   if (letters.includes(fourth)) return null;
-  return `A ${CONSTITUTION_LABELS[constitution].toLowerCase()} usually has "${letters.join('" or "')}" as the fourth letter of its PAN; this one has "${fourth}". Check the PAN and the constitution.`;
+  return `For the constitution "${CONSTITUTION_LABELS[constitution]}", the fourth letter of the PAN is usually "${letters.join('" or "')}"; this one has "${fourth}". Check the PAN and the constitution.`;
 }
 
 export const GST_REGISTRATIONS = ['regular', 'composition', 'unregistered', 'overseas'] as const;
