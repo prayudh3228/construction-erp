@@ -35,7 +35,12 @@ export function ProjectMasterPage() {
 
   const columns = useMemo<ColumnDef<ProjectDetail, unknown>[]>(
     () => [
-      { accessorKey: 'code', header: 'Code', enableHiding: false },
+      {
+        accessorKey: 'code',
+        header: 'Code',
+        enableHiding: false,
+        cell: ({ row }) => <span className="tabular whitespace-nowrap">{row.original.code}</span>,
+      },
       { accessorKey: 'name', header: 'Name' },
       {
         accessorKey: 'type',
@@ -69,17 +74,23 @@ export function ProjectMasterPage() {
       {
         id: 'estimatedStart',
         header: 'Est. start',
-        accessorFn: (p) => p.estimatedStart ?? '',
+        accessorFn: (p) => p.estimatedStart ?? undefined,
+        sortUndefined: 'last',
         meta: { searchText: (p) => showDate(p.estimatedStart) },
-        cell: ({ row }) => <span className="tabular">{showDate(row.original.estimatedStart)}</span>,
+        cell: ({ row }) => (
+          <span className="tabular whitespace-nowrap">{showDate(row.original.estimatedStart)}</span>
+        ),
       },
       {
         id: 'estimatedCompletion',
         header: 'Est. completion',
-        accessorFn: (p) => p.estimatedCompletion ?? '',
+        accessorFn: (p) => p.estimatedCompletion ?? undefined,
+        sortUndefined: 'last',
         meta: { searchText: (p) => showDate(p.estimatedCompletion) },
         cell: ({ row }) => (
-          <span className="tabular">{showDate(row.original.estimatedCompletion)}</span>
+          <span className="tabular whitespace-nowrap">
+            {showDate(row.original.estimatedCompletion)}
+          </span>
         ),
       },
       {

@@ -2,12 +2,18 @@ import { type Browser, type Page, expect, test } from '@playwright/test';
 
 const SLOW = { timeout: 15_000 };
 
-async function demoPage(browser: Browser, username: string, home: string | RegExp): Promise<Page> {
+async function demoPage(browser: Browser, username: string, person: string): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   await page.goto('/login');
-  await page.getByRole('combobox', { name: 'Other demo account' }).selectOption(username);
-  await page.getByRole('button', { name: /as the selected demo account/ }).click();
-  await expect(page).toHaveURL(home, SLOW);
+  if (username === 'demo.director') {
+    // The Director is the main demo account, behind its own button.
+    await page.getByRole('button', { name: 'Continue as demo user' }).click();
+  } else {
+    await page.getByRole('combobox', { name: 'Other demo account' }).selectOption(username);
+    await page.getByRole('button', { name: /as the selected demo account/ }).click();
+  }
+  // Signed in once the shell shows this person's account menu.
+  await expect(page.getByRole('button', { name: `Account menu for ${person}` })).toBeVisible(SLOW);
   return page;
 }
 
@@ -16,7 +22,7 @@ test.describe.serial('project master against the real API', () => {
   let projectUrl = '';
 
   test('Planning creates a project with a block and a project cost code', async ({ browser }) => {
-    const planning = await demoPage(browser, 'demo.planning', /\/(planning|execution|[a-z-]+)/);
+    const planning = await demoPage(browser, 'demo.planning', 'Demo Planning');
     await planning.goto('/projects');
     await expect(planning.getByRole('heading', { level: 1, name: 'Project master' })).toBeVisible();
 
@@ -60,7 +66,7 @@ test.describe.serial('project master against the real API', () => {
 
   test('a Director starts the project', async ({ browser }) => {
     test.skip(projectUrl === '', 'the project was not created');
-    const director = await demoPage(browser, 'demo.director', /\/[a-z-]+/);
+    const director = await demoPage(browser, 'demo.director', 'Demo Director');
     await director.goto(projectUrl);
     await director.getByRole('tab', { name: 'Status' }).click();
     await director.getByRole('button', { name: 'Start project' }).click();

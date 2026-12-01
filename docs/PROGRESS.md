@@ -25,6 +25,8 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 - Web: Project master list, project page (details, status, blocks, cost codes), standard Cost codes page, links from the Planning page and each project card.
 - Seeds: `0006-demo-project-master` (dates, clients, blocks, a generic demo cost-code list, a few project codes).
 - Assumptions A79 to A85; question Q8.
+- Fresh-eyes reviews (Sonnet, API and web): no high-severity issue. Fixed: a cost-code clash named a project hidden from the person; a row lock could be taken on a hidden project; NUL characters in any request body gave 500 (now 400 for every route); status dates before the actual start; codes under a switched-off heading; project delete racing a cost-code add; delete flashing "not found"; a background refetch wiping the edit form; E2E sign-in waits.
+- Runs: clean-database full run passed (303 shared, 39 API unit, 73 mobile, 277 web, 195 API integration). E2E (33) passed twice against a local stack. E2E adds projects that cannot be deleted by default roles, so E2E checks never count projects exactly.
 
 ## Commands
 

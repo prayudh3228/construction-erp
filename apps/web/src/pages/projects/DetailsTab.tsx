@@ -46,14 +46,19 @@ export function DetailsTab({
   reloading: boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  // Bumped only by the Reload button after a conflict, so a background refetch never wipes what
+  // someone is typing (their save then gets the "changed since you opened it" answer instead).
+  const [formVersion, setFormVersion] = useState(0);
   if (editing && canEdit) {
     return (
-      // Keyed by updatedAt so a reload after a conflict starts the form again from the new copy.
       <EditForm
-        key={project.updatedAt}
+        key={formVersion}
         project={project}
         onDone={() => setEditing(false)}
-        onReload={onReload}
+        onReload={() => {
+          onReload();
+          setFormVersion((v) => v + 1);
+        }}
         reloading={reloading}
       />
     );

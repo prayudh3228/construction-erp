@@ -93,7 +93,11 @@ export function StatusTab({
           project={project}
           to={target}
           onClose={() => setTarget(null)}
-          onReload={onReload}
+          onReload={() => {
+            // The status may have moved on; choose again from the fresh copy.
+            setTarget(null);
+            onReload();
+          }}
           reloading={reloading}
         />
       )}

@@ -180,11 +180,12 @@ export function ProjectDetailPage() {
           onClose={() => setDeleting(false)}
           run={async () => {
             await projectMasterClient().remove(p.id);
-            queryClient.removeQueries({ queryKey: projectMasterKeys.project(p.id) });
-            await invalidateProjectData(queryClient);
             toast.success(`Project ${p.code} deleted.`);
             setDeleting(false);
+            // Leave the page first, so it does not refetch the deleted project and flash "not found".
             await navigate({ to: '/projects' });
+            queryClient.removeQueries({ queryKey: projectMasterKeys.project(p.id) });
+            await invalidateProjectData(queryClient);
           }}
         />
       )}
