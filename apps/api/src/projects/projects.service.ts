@@ -19,14 +19,15 @@ import { AuditService, diffFields } from '../audit/audit.service';
 import { type Authenticated } from '../auth/auth.service';
 import { CLOCK, type Clock } from '../auth/clock';
 import { apiError } from '../common/api-error';
-import { Prisma, type Project, type ProjectBlock as BlockRow } from '../generated/prisma/client';
+import { isKnown, stripUndefined, type Tx, UUID } from '../common/db';
+import { type Project, type ProjectBlock as BlockRow } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { COST_CODE_LOCK } from './cost-codes.service';
 
-type Tx = Prisma.TransactionClient;
-type ProjectRow = Project & { _count?: { blocks: number; costCodes: number } };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+type ProjectRow = Project & {
+  _count?: { blocks: number; costCodes: number };
+  clientParty?: { tallyName: string } | null;
+};
 
 /** A calendar date column as an ISO date. */
 export function isoOf(date: Date | null): IsoDate | null {
@@ -57,6 +58,8 @@ export function toProjectDetail(p: ProjectRow): ProjectDetail {
     stateCode: p.stateCode,
     siteAddress: p.siteAddress,
     clientName: p.clientName,
+    clientPartyId: p.clientPartyId,
+    clientPartyName: p.clientParty?.tallyName ?? null,
     description: p.description,
     estimatedStart: isoOf(p.estimatedStart),
     estimatedCompletion: isoOf(p.estimatedCompletion),
@@ -91,16 +94,16 @@ const AUDITED_FIELDS = [
   'stateCode',
   'siteAddress',
   'clientName',
+  'clientPartyName',
   'description',
   'estimatedStart',
   'estimatedCompletion',
 ] as const satisfies readonly (keyof ProjectDetail)[];
 
-const COUNTS = { _count: { select: { blocks: true, costCodes: true } } } as const;
-
-function isKnown(e: unknown, code: string): boolean {
-  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === code;
-}
+const COUNTS = {
+  _count: { select: { blocks: true, costCodes: true } },
+  clientParty: { select: { tallyName: true } },
+} as const;
 
 function blockNotFound() {
   return apiError(
@@ -181,6 +184,7 @@ export class ProjectsService {
       return await this.prisma.$transaction(async (tx) => {
         const taken = await tx.project.findUnique({ where: { code: req.code } });
         if (taken) throw codeTaken(req.code);
+        if (req.clientPartyId) await assertUsableClient(tx, req.clientPartyId);
         const row = await tx.project.create({
           data: {
             code: req.code,
@@ -190,6 +194,7 @@ export class ProjectsService {
             stateCode: req.stateCode ?? null,
             siteAddress: req.siteAddress ?? null,
             clientName: req.clientName ?? null,
+            clientPartyId: req.clientPartyId ?? null,
             description: req.description ?? null,
             estimatedStart: dateOf(req.estimatedStart) ?? null,
             estimatedCompletion: dateOf(req.estimatedCompletion) ?? null,
@@ -264,7 +269,13 @@ export class ProjectsService {
           ['estimatedStart: A started project keeps its estimated start and completion dates.'],
         );
       }
-      const after: ProjectDetail = { ...before, ...stripUndefined(fields) };
+      let clientPartyName = before.clientPartyName;
+      if (fields.clientPartyId !== undefined && fields.clientPartyId !== before.clientPartyId) {
+        clientPartyName = fields.clientPartyId
+          ? await assertUsableClient(tx, fields.clientPartyId)
+          : null;
+      }
+      const after: ProjectDetail = { ...before, ...stripUndefined(fields), clientPartyName };
       const changes = diffFields(before, after, AUDITED_FIELDS);
       if (changes.length === 0) return before;
       const saved = await tx.project.update({
@@ -281,6 +292,7 @@ export class ProjectsService {
           stateCode: fields.stateCode,
           siteAddress: fields.siteAddress,
           clientName: fields.clientName,
+          clientPartyId: fields.clientPartyId,
           description: fields.description,
           estimatedStart: dateOf(fields.estimatedStart),
           estimatedCompletion: dateOf(fields.estimatedCompletion),
@@ -549,8 +561,17 @@ export class ProjectsService {
   }
 }
 
-function stripUndefined<T extends object>(v: T): Partial<T> {
-  return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined)) as Partial<T>;
+/** A project's client must be an active debtor party that was not merged away. */
+async function assertUsableClient(tx: Tx, partyId: string): Promise<string> {
+  const party = await tx.party.findUnique({ where: { id: partyId } });
+  if (!party || !party.active || party.mergedIntoId || !party.isDebtor) {
+    throw apiError(
+      HttpStatus.CONFLICT,
+      PROJECT_ERROR_CODES.clientNotUsable,
+      'Choose an active party marked as a debtor as the client.',
+    );
+  }
+  return party.tallyName;
 }
 
 function codeTaken(code: string) {

@@ -15,3 +15,4 @@ export * from './settings/index.js';
 export * from './audit/audit.js';
 export * from './csv.js';
 export * from './projects/index.js';
+export * from './parties/index.js';

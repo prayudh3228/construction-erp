@@ -21,6 +21,7 @@ import {
   formatDate,
   PROJECT_STATUS_LABELS,
   PROJECT_TYPE_LABELS,
+  type PartyOption,
   type ProjectBlock,
   type ProjectDetail,
   stateName,
@@ -35,6 +36,7 @@ import { type Authenticated } from '../auth/auth.service';
 import { CurrentAuth } from '../auth/decorators';
 import { RequirePermission } from '../auth/permissions';
 import { parseBody } from '../common/api-error';
+import { PartiesService } from '../parties/parties.service';
 import { CostCodesService } from './cost-codes.service';
 import { ProjectsService } from './projects.service';
 
@@ -55,7 +57,10 @@ function sendCsv(res: Response, name: string, csv: string): void {
 @ApiTags('projects')
 @Controller('projects')
 export class ProjectsController {
-  constructor(private readonly projects: ProjectsService) {}
+  constructor(
+    private readonly projects: ProjectsService,
+    private readonly parties: PartiesService,
+  ) {}
 
   @Get()
   @RequirePermission('projects', 'view')
@@ -94,7 +99,7 @@ export class ProjectsController {
         PROJECT_STATUS_LABELS[p.status],
         p.city,
         p.stateCode ? (stateName(p.stateCode) ?? p.stateCode) : '',
-        p.clientName,
+        p.clientPartyName ?? p.clientName,
         p.siteAddress,
         day(p.estimatedStart),
         day(p.estimatedCompletion),
@@ -105,6 +110,13 @@ export class ProjectsController {
       ]),
     );
     sendCsv(res, 'projects', csv);
+  }
+
+  @Get('client-options')
+  @RequirePermission('projects', 'edit')
+  @ApiOperation({ summary: 'Parties that can be a project client (active debtors), for the form' })
+  clientOptions(): Promise<PartyOption[]> {
+    return this.parties.options('debtor');
   }
 
   @Get(':id')

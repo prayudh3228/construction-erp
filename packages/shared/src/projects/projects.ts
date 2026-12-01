@@ -21,6 +21,7 @@ export const PROJECT_ERROR_CODES = {
   statusChangeRefused: 'PROJECT_STATUS_CHANGE_REFUSED',
   deleteRefused: 'PROJECT_DELETE_REFUSED',
   blockNotFound: 'BLOCK_NOT_FOUND',
+  clientNotUsable: 'PROJECT_CLIENT_NOT_USABLE',
   blockCodeTaken: 'BLOCK_CODE_TAKEN',
   blockInUse: 'BLOCK_IN_USE',
 } as const;
@@ -100,8 +101,10 @@ const projectFieldsSchema = z.object({
   city: z.string().trim().min(1, 'Enter the city.').max(60, 'Use 60 characters or fewer.'),
   stateCode: z.enum(STATE_CODES, { error: 'Choose a state.' }).nullable().optional(),
   siteAddress: optionalText(300),
-  /** Free text until the party master (Phase 6) links a client party. Contract projects. */
+  /** Free text, for a client not (yet) in the party master. */
   clientName: optionalText(120),
+  /** The client from the party master (Phase 6): an active debtor party. */
+  clientPartyId: z.uuid('Choose a client from the party master.').nullable().optional(),
   description: optionalText(1000),
   estimatedStart: isoDate.nullable().optional(),
   estimatedCompletion: isoDate.nullable().optional(),
@@ -192,6 +195,8 @@ export const projectDetailSchema = z.object({
   stateCode: z.string().nullable(),
   siteAddress: z.string().nullable(),
   clientName: z.string().nullable(),
+  clientPartyId: z.string().nullable(),
+  clientPartyName: z.string().nullable(),
   description: z.string().nullable(),
   estimatedStart: z.string().nullable(),
   estimatedCompletion: z.string().nullable(),

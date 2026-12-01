@@ -2,7 +2,7 @@ import { type INestApplication } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule, type OpenAPIObject } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { type NestExpressApplication } from '@nestjs/platform-express';
-import { type NextFunction, type Request, type Response } from 'express';
+import { json, type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import { clientHeaderMiddleware } from './auth/client-header.middleware';
 import { requestContextMiddleware } from './common/request-context';
@@ -16,6 +16,8 @@ export function configureApp(app: INestApplication): void {
   const env = app.get<Env>(ENV);
   app.setGlobalPrefix(API_PREFIX);
   if (env.TRUST_PROXY) (app as NestExpressApplication).set('trust proxy', 1);
+  // A party import file (up to 500 rows read in the browser) may be bigger than other requests.
+  app.use(`/${API_PREFIX}/parties/import`, json({ limit: '2mb' }));
   // Room for a 256 KB logo sent as a data URL (base64 adds a third); everything else is small.
   (app as NestExpressApplication).useBodyParser('json', { limit: '400kb' });
   app.use(helmet());
