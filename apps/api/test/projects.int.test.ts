@@ -695,8 +695,10 @@ describe('review follow-ups', () => {
     expect(res.status).toBe(409);
     expect(res.body.message).toBe(`Cannot add it: a project already uses ${COST}.70.`);
     expect(res.body.message).not.toContain(hidden.code);
-  });
-    expect(seen.body.message).not.toContain(hidden.code);
+    // Once assigned to that project, they are told which project it is.
+    await prisma.projectAssignment.create({ data: { userId: planning.id, projectId: hidden.id } });
+    const named = await as(planning).post('/cost-codes', { code: `${COST}.70`, name: 'Std' });
+    expect(named.body.message).toContain(hidden.code);
   });
 
   it('refuses a code under a switched-off heading', async () => {
