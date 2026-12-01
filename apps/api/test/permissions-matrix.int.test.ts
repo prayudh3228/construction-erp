@@ -217,6 +217,22 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'POST /api/admin/approval-rules': 'settings:edit',
   'PATCH /api/admin/approval-rules/:id': 'settings:edit',
   'DELETE /api/admin/approval-rules/:id': 'settings:edit',
+  'GET /api/projects': 'projects:view',
+  'GET /api/projects/export': 'projects:export',
+  'GET /api/projects/:id': 'projects:view',
+  'POST /api/projects': 'projects:create',
+  'PATCH /api/projects/:id': 'projects:edit',
+  'POST /api/projects/:id/status': 'projects:approve',
+  'DELETE /api/projects/:id': 'projects:delete',
+  'GET /api/projects/:id/blocks': 'projects:view',
+  'POST /api/projects/:id/blocks': 'projects:edit',
+  'PATCH /api/projects/:id/blocks/:blockId': 'projects:edit',
+  'DELETE /api/projects/:id/blocks/:blockId': 'projects:edit',
+  'GET /api/cost-codes': 'cost_codes:view',
+  'GET /api/cost-codes/export': 'cost_codes:export',
+  'POST /api/cost-codes': 'cost_codes:create',
+  'PATCH /api/cost-codes/:id': 'cost_codes:edit',
+  'DELETE /api/cost-codes/:id': 'cost_codes:delete',
 };
 
 describe('every real route', () => {
@@ -262,7 +278,7 @@ describe('every real route', () => {
     const guarded = realRoutes().filter((r) => r.permission);
     const mismatches: string[] = [];
     for (const route of guarded) {
-      const path = route.path.replace(':id', ZERO_ID).replace(':key', 'zz_no_such_role');
+      const path = route.path.replace(':id', ZERO_ID).replace(':blockId', ZERO_ID).replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;
         const req = http()

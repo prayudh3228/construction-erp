@@ -173,18 +173,76 @@ enum ProjectStatus {
 
 /// PROVISIONAL minimal project (Phase 3, for project assignment). The project master in Phase 5
 /// adds dates, cost codes and the rest to this table; it does not replace it.
+/// The project master (Phase 3 minimal table, extended in Phase 5). The code is fixed once the
+/// project exists (document numbers carry it); the type changes only while it is planned.
 model Project {
-  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code        String              @unique
-  name        String
-  type        ProjectType
-  status      ProjectStatus       @default(PLANNED)
-  city        String
-  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
-  assignments ProjectAssignment[]
+  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String              @unique
+  name                String
+  type                ProjectType
+  status              ProjectStatus       @default(PLANNED)
+  city                String
+  /// GST state code (INDIAN_STATES), optional.
+  stateCode           String?             @map("state_code")
+  siteAddress         String?             @map("site_address")
+  /// Free text until the party master (Phase 6) links a client party.
+  clientName          String?             @map("client_name")
+  description         String?
+  estimatedStart      DateTime?           @map("estimated_start") @db.Date
+  estimatedCompletion DateTime?           @map("estimated_completion") @db.Date
+  actualStart         DateTime?           @map("actual_start") @db.Date
+  actualCompletion    DateTime?           @map("actual_completion") @db.Date
+  /// Reason given with the last status change (on hold, reopened).
+  statusNote          String?             @map("status_note")
+  statusChangedAt     DateTime?           @map("status_changed_at") @db.Timestamptz(3)
+  createdById         String?             @map("created_by_id") @db.Uuid
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assignments         ProjectAssignment[]
+  blocks              ProjectBlock[]
+  costCodes           CostCode[]
 
   @@map("projects")
+}
+
+/// A tower, wing or phase inside a project (optional; A3).
+model ProjectBlock {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code      String
+  name      String
+  /// tower, wing, phase or other.
+  kind      String
+  sortOrder Int      @default(0) @map("sort_order")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([projectId, code])
+  @@map("project_blocks")
+}
+
+/// Cost codes: company standard (project_id null) plus each project's own (A4). Dotted codes up to
+/// four levels; a code sits under its heading (parent). Code and parent never change.
+model CostCode {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId   String?    @map("project_id") @db.Uuid
+  project     Project?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code        String
+  name        String
+  description String?
+  unit        String?
+  active      Boolean    @default(true)
+  parentId    String?    @map("parent_id") @db.Uuid
+  parent      CostCode?  @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    CostCode[] @relation("costCodeTree")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([projectId, code])
+  @@index([parentId])
+  @@map("cost_codes")
 }
 
 /// A user may work on a project. Roles with allProjects ignore this list (it is kept, so it applies

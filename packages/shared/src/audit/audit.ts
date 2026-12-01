@@ -77,6 +77,19 @@ export const AUDIT_EVENTS = {
   'settings.approval_version_created': { action: 'create', label: 'Added approval limits' },
   'settings.approval_version_updated': { action: 'edit', label: 'Changed approval limits' },
   'settings.approval_version_deleted': { action: 'delete', label: 'Deleted approval limits' },
+  // Project master and cost codes (Phase 5)
+  'project.created': { action: 'create', label: 'Created a project' },
+  'project.updated': { action: 'edit', label: 'Changed a project' },
+  'project.status_changed': { action: 'approve', label: "Changed a project's status" },
+  'project.deleted': { action: 'delete', label: 'Deleted a project' },
+  'project.exported': { action: 'export', label: 'Exported the project list' },
+  'project.block_created': { action: 'create', label: 'Added a block to a project' },
+  'project.block_updated': { action: 'edit', label: "Changed a project's block" },
+  'project.block_deleted': { action: 'delete', label: "Deleted a project's block" },
+  'costcode.created': { action: 'create', label: 'Added a cost code' },
+  'costcode.updated': { action: 'edit', label: 'Changed a cost code' },
+  'costcode.deleted': { action: 'delete', label: 'Deleted a cost code' },
+  'costcode.exported': { action: 'export', label: 'Exported cost codes' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },
 } as const satisfies Record<string, { action: AuditAction; label: string }>;
