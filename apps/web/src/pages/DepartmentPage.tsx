@@ -7,6 +7,7 @@ import {
   type ProjectStatus,
   type ProjectSummary,
   departmentAppliesTo,
+  formatDate,
   visibleDepartments,
 } from '@erp/shared';
 import { Link, useParams } from '@tanstack/react-router';
@@ -261,6 +262,7 @@ function ProjectScopedView({ department }: { department: Department }) {
     <div className="space-y-6">
       {header}
       <SummaryCards projects={list} />
+      {department.id === 'planning' && <PlanningLinks />}
       <Card aria-labelledby="all-projects-heading">
         <CardHeader>
           <CardTitle id="all-projects-heading">All projects</CardTitle>
@@ -350,6 +352,19 @@ function ProjectsTable({
         ),
       },
       { accessorKey: 'city', header: 'City' },
+      {
+        id: 'estimatedCompletion',
+        header: 'Est. completion',
+        accessorFn: (p) => p.estimatedCompletion ?? '',
+        meta: {
+          searchText: (p) => (p.estimatedCompletion ? formatDate(p.estimatedCompletion) : ''),
+        },
+        cell: ({ row }) => (
+          <span className="tabular">
+            {row.original.estimatedCompletion ? formatDate(row.original.estimatedCompletion) : '—'}
+          </span>
+        ),
+      },
     ],
     [],
   );
@@ -365,13 +380,55 @@ function ProjectsTable({
       rowActionLabel={(p) => `Open ${p.code} ${p.name}`}
       empty={{
         title: 'No projects yet',
-        description: 'Projects are created in Planning (Phase 5).',
+        description:
+          'Planning creates projects in the Project master. Projects you are assigned to will appear here.',
       }}
     />
   );
 }
 
+function PlanningLinks() {
+  const session = useSession();
+  const links = [
+    {
+      show: session?.can('projects', 'view'),
+      id: 'project-master-heading',
+      title: 'Project master',
+      text: 'Create and maintain projects, their blocks, status and cost codes.',
+      to: '/projects' as const,
+      button: 'Open project master',
+    },
+    {
+      show: session?.can('cost_codes', 'view'),
+      id: 'cost-codes-heading',
+      title: 'Cost codes',
+      text: 'The company standard cost code list every project starts from.',
+      to: '/cost-codes' as const,
+      button: 'Open cost codes',
+    },
+  ].filter((l) => l.show);
+  if (links.length === 0) return null;
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {links.map((l) => (
+        <Card key={l.id} aria-labelledby={l.id}>
+          <CardHeader>
+            <CardTitle id={l.id}>{l.title}</CardTitle>
+            <CardDescription>{l.text}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild>
+              <Link to={l.to}>{l.button}</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
 function ProjectCard({ project }: { project: ProjectSummary }) {
+  const session = useSession();
   return (
     <Card aria-labelledby="project-heading">
       <CardContent className="flex flex-wrap items-start justify-between gap-4">
@@ -381,6 +438,15 @@ function ProjectCard({ project }: { project: ProjectSummary }) {
             {project.name}
           </h2>
           <p className="text-sm text-muted-foreground">{project.city}</p>
+          {session?.can('projects', 'view') && (
+            <Link
+              to="/projects/$projectId"
+              params={{ projectId: project.id }}
+              className="inline-block text-sm text-primary underline-offset-4 hover:underline"
+            >
+              Project details
+            </Link>
+          )}
         </div>
         <div className="flex gap-2">
           <Badge tone={project.type === 'development' ? 'info' : 'neutral'}>

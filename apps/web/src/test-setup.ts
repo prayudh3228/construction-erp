@@ -6,6 +6,7 @@ import { demoProjectsSource, setProjectsSource } from './data/projects';
 import { resetFakeAudit } from './test/fake-audit';
 import { resetFakeAuth } from './test/fake-auth';
 import { resetFakeBranding } from './test/fake-branding';
+import { resetFakeProjectMaster } from './test/fake-project-master';
 import { resetFakeRoles } from './test/fake-roles';
 import { resetFakeSettings } from './test/fake-settings';
 import { resetFakeUsers } from './test/fake-users';
@@ -43,7 +44,9 @@ beforeEach(() => {
   resetFakeSettings();
   resetFakeAudit();
   resetFakeBranding();
+  resetFakeProjectMaster();
   resetApiActivity();
+  setProjectsSource(demoProjectsSource);
 });
 
 afterEach(() => {

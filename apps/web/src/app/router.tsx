@@ -39,6 +39,16 @@ const AuditLogPage = lazy(() =>
   import('@/pages/AuditLogPage').then((m) => ({ default: m.AuditLogPage })),
 );
 
+const ProjectMasterPage = lazy(() =>
+  import('@/pages/ProjectMasterPage').then((m) => ({ default: m.ProjectMasterPage })),
+);
+const ProjectDetailPage = lazy(() =>
+  import('@/pages/ProjectDetailPage').then((m) => ({ default: m.ProjectDetailPage })),
+);
+const CostCodesPage = lazy(() =>
+  import('@/pages/CostCodesPage').then((m) => ({ default: m.CostCodesPage })),
+);
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -225,6 +235,36 @@ const auditLogRoute = createRoute({
   ),
 });
 
+const projectMasterRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'projects',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading project master…" />}>
+      <ProjectMasterPage />
+    </Suspense>
+  ),
+});
+
+const projectDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'projects/$projectId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading project…" />}>
+      <ProjectDetailPage />
+    </Suspense>
+  ),
+});
+
+const costCodesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'cost-codes',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading cost codes…" />}>
+      <CostCodesPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -246,6 +286,9 @@ export const routeTree = rootRoute.addChildren([
     rolesAdminRoute,
     settingsRoute,
     auditLogRoute,
+    projectMasterRoute,
+    projectDetailRoute,
+    costCodesRoute,
     departmentRoute,
   ]),
 ]);
