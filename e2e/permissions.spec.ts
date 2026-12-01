@@ -39,9 +39,14 @@ test.describe('roles and project assignment', () => {
     expect(await sidebarLinks(page)).toEqual(['Admin']);
     const roles = await page.request.get('/api/admin/roles');
     expect(roles.status()).toBe(200);
-    // Admin sees every project (for assignments).
-    const projects = await (await page.request.get('/api/access/projects')).json();
-    expect(projects).toHaveLength(6);
+    // Admin sees every project (for assignments). Other E2E runs add projects, so check the six
+    // demo ones are all there rather than an exact count.
+    const projects = (await (await page.request.get('/api/access/projects')).json()) as {
+      code: string;
+    }[];
+    expect(projects.map((p) => p.code)).toEqual(
+      expect.arrayContaining(['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004', 'PRJ-005', 'PRJ-006']),
+    );
   });
 
   test('Sales cannot reach the roles API directly and sees only development projects', async ({

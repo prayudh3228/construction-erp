@@ -42,8 +42,8 @@ export function sameScope(a: ProjectScope, b: ProjectScope): boolean {
 }
 
 /**
- * Minimal project shape the shells need (switcher, summaries). PROVISIONAL: the real project
- * master arrives in Phase 5 and will extend this, not replace it.
+ * The project shape the shells need (switcher, department lists, the phone's site picker). The
+ * full record is `ProjectDetail` in the project master (Phase 5).
  */
 export const projectStatusSchema = z.enum(['planned', 'active', 'on_hold', 'completed']);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
@@ -75,5 +75,8 @@ export const projectSummarySchema = z.object({
   type: z.enum(['contract', 'development']),
   status: projectStatusSchema,
   city: z.string().min(1),
+  /** Estimated dates from the project master (Phase 5); ISO dates, missing in older answers. */
+  estimatedStart: z.string().nullable().optional(),
+  estimatedCompletion: z.string().nullable().optional(),
 });
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;

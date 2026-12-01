@@ -15,6 +15,8 @@ export function toProjectSummary(p: Project): ProjectSummary {
     type: p.type === 'DEVELOPMENT' ? 'development' : 'contract',
     status: p.status.toLowerCase() as ProjectSummary['status'],
     city: p.city,
+    estimatedStart: p.estimatedStart?.toISOString().slice(0, 10) ?? null,
+    estimatedCompletion: p.estimatedCompletion?.toISOString().slice(0, 10) ?? null,
   };
 }
 

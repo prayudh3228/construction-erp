@@ -15,6 +15,12 @@ export function apiError(
 
 /** Validate a request body with a shared Zod schema; 400 VALIDATION_FAILED with readable details. */
 export function parseBody<T>(schema: ZodType<T>, body: unknown): T {
+  // PostgreSQL text cannot hold a NUL character; refuse it here instead of failing with a 500.
+  if (hasNul(body)) {
+    throw apiError(400, 'VALIDATION_FAILED', 'Some fields are missing or invalid.', [
+      'body: Text cannot contain a NUL character.',
+    ]);
+  }
   const result = schema.safeParse(body);
   if (!result.success) {
     throw apiError(
@@ -25,4 +31,14 @@ export function parseBody<T>(schema: ZodType<T>, body: unknown): T {
     );
   }
   return result.data;
+}
+
+function hasNul(value: unknown, depth = 0): boolean {
+  if (depth > 20) return false;
+  if (typeof value === 'string') return value.includes('\u0000');
+  if (Array.isArray(value)) return value.some((v) => hasNul(v, depth + 1));
+  if (value && typeof value === 'object') {
+    return Object.entries(value).some(([k, v]) => k.includes('\u0000') || hasNul(v, depth + 1));
+  }
+  return false;
 }
