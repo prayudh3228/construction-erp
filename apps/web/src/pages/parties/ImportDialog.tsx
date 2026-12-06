@@ -40,6 +40,9 @@ const STATUS: Record<PartyImportStatus, { label: string; tone: BadgeTone }> = {
  * report, tick the possible duplicates that are really new parties, then import. Any error in
  * the file blocks the import: fix the file and choose it again.
  */
+/** A little under the API's 2 MB limit for /api/parties/import, leaving room for the rest. */
+const IMPORT_MAX_BYTES = 1_900_000;
+
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [rows, setRows] = useState<ImportRows>([]);
@@ -97,6 +100,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         setFileProblems(prepared.problems);
         return;
       }
+      // The server takes at most 2 MB per import; say so before sending a bigger file.
+      if (new Blob([JSON.stringify({ rows: prepared.rows })]).size > IMPORT_MAX_BYTES) {
+        setFileProblems([
+          'This file is too large to import in one go. Split it into smaller files.',
+        ]);
+        return;
+      }
       setRows(prepared.rows);
       check.mutate(prepared.rows);
     } catch (e) {
@@ -137,7 +147,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                   key={inputKey}
                   type="file"
                   accept=".xlsx,.csv"
-                  disabled={run.isPending}
+                  // One file at a time: a second choice while the first is checked would mix reports.
+                  disabled={run.isPending || check.isPending || reading}
                   onChange={(e) => void choose(e.target.files?.[0])}
                 />
               </FormField>

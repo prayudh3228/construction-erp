@@ -370,6 +370,8 @@ describe('import header and cells', () => {
     expect(importCellText(123456789012)).toBe('123456789012');
     // Beyond Excel's precision the digits are already wrong: flagged, never saved.
     expect(importCellText(1e21)).toBe(IMPORT_NUMBER_TOO_LONG);
+    expect(importCellText(1234567890123456)).toBe(IMPORT_NUMBER_TOO_LONG);
+    expect(importCellText(999999999999999)).toBe('999999999999999');
     expect(importCellText(1234567890123456768)).toBe(IMPORT_NUMBER_TOO_LONG);
     expect(importCellText(12.5)).toBe('12.5');
     expect(importCellText(new Date(Date.UTC(2026, 11, 1)))).toBe('2026-12-01');

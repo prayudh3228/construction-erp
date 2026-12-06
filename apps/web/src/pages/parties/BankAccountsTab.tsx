@@ -64,7 +64,11 @@ export function BankAccountsTab({
   });
   const reveal = useMutation({
     mutationFn: (id: string) => partiesClient().revealBankAccount(partyId, id),
-    onSuccess: ({ accountNumber }, id) => setRevealed((r) => ({ ...r, [id]: accountNumber })),
+    onSuccess: ({ accountNumber }, id) => {
+      setRevealed((r) => ({ ...r, [id]: accountNumber }));
+      // Keep the full number only in this tab's state, not in the mutation's cached result.
+      reveal.reset();
+    },
     onError: setActionError,
   });
 
@@ -116,7 +120,7 @@ export function BankAccountsTab({
               className="space-y-3 rounded-xl border border-border bg-surface p-4 shadow-xs"
             >
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base font-semibold">{a.accountName}</h3>
+                <h2 className="text-base font-semibold">{a.accountName}</h2>
                 {a.primary && <Badge tone="brand">Primary</Badge>}
                 {!a.active && <Badge>Switched off</Badge>}
               </div>

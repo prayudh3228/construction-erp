@@ -72,7 +72,7 @@ export function PartyDetailPage() {
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && !query.data) {
     const notFound =
       isApiError(query.error) &&
       (query.error.status === 404 || query.error.code === PARTY_ERROR_CODES.notFound);
@@ -185,13 +185,14 @@ export function PartyDetailPage() {
           <DetailsTab
             party={p}
             canEdit={canEdit}
-            onReload={() => reload.mutate()}
+            onReload={() => reload.mutateAsync()}
             reloading={reload.isPending}
           />
         </TabsContent>
         {canSeeBank && (
           <TabsContent value="bank">
             <BankAccountsTab
+              key={p.id}
               partyId={p.id}
               canCreate={session.can('vendor_bank_details', 'create')}
               canEdit={session.can('vendor_bank_details', 'edit')}

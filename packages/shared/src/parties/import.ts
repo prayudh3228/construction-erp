@@ -105,10 +105,11 @@ export const IMPORT_NUMBER_TOO_LONG = 'number too long for Excel: format this co
 export function importCellText(cell: unknown): string {
   if (cell === null || cell === undefined) return '';
   if (typeof cell === 'number') {
-    // Excel keeps 15 significant digits: a longer number (an account number typed as a number)
+    // Excel keeps 15 significant digits: a longer number (16 digits or more) (an account number typed as a number)
     // has already lost digits, so it becomes a note that fails validation instead of saving
     // wrong digits. Format such columns as Text in Excel.
-    if (Number.isInteger(cell) && !Number.isSafeInteger(cell)) return IMPORT_NUMBER_TOO_LONG;
+    if (Number.isInteger(cell) && Math.abs(cell) > 999_999_999_999_999)
+      return IMPORT_NUMBER_TOO_LONG;
     return String(cell);
   }
   if (cell instanceof Date) return cell.toISOString().slice(0, 10);

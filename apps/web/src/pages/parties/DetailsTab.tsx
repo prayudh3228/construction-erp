@@ -40,13 +40,15 @@ export function DetailsTab({
 }: {
   party: PartyDetail;
   canEdit: boolean;
-  onReload: () => void;
+  onReload: () => Promise<{ data?: PartyDetail }>;
   reloading: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   // Bumped only by the Reload button after a conflict, so a background refetch never wipes what
   // someone is typing (their save then gets the "changed since you opened it" answer instead).
   const [formVersion, setFormVersion] = useState(0);
+  // The copy the open form works on: the fresh one after Reload, else the one on screen.
+  const [formCopy, setFormCopy] = useState<PartyDetail | null>(null);
   const merged = party.mergedIntoId !== null;
   const tds = useQuery({
     queryKey: partyKeys.tdsCategories,
@@ -57,10 +59,15 @@ export function DetailsTab({
     return (
       <EditForm
         key={formVersion}
-        party={party}
-        onDone={() => setEditing(false)}
-        onReload={() => {
-          onReload();
+        party={formCopy ?? party}
+        onDone={() => {
+          setEditing(false);
+          setFormCopy(null);
+        }}
+        onReload={async () => {
+          // Reopen the form on the fresh copy itself, not on whatever the page shows by then.
+          const fresh = await onReload();
+          if (fresh.data) setFormCopy(fresh.data);
           setFormVersion((v) => v + 1);
         }}
         reloading={reloading}
@@ -146,6 +153,9 @@ function EditForm({
   reloading: boolean;
 }) {
   const queryClient = useQueryClient();
+  // The version the form was filled from: a background refetch must not make an old form
+  // look current (its save would then overwrite someone else's change).
+  const [openedAt] = useState(() => party.updatedAt);
   const save = useMutation({
     mutationFn: (input: Parameters<ReturnType<typeof partiesClient>['update']>[1]) =>
       partiesClient().update(party.id, input),
@@ -162,7 +172,7 @@ function EditForm({
       partyId={party.id}
       initial={valuesOfParty(party)}
       parse={(input) =>
-        updatePartyRequestSchema.safeParse({ ...input, expectedUpdatedAt: party.updatedAt })
+        updatePartyRequestSchema.safeParse({ ...input, expectedUpdatedAt: openedAt })
       }
       mutation={save}
       submitLabel="Save changes"

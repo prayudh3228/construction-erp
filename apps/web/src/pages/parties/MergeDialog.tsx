@@ -17,7 +17,7 @@ import { invalidatePartyData, partiesClient, partyKeys } from '@/data/parties';
 import { Textarea } from '../projects/common';
 import { ErrorList, issueMap } from '../settings/shared';
 
-/** Fold this party into another one: its projects move, its bank accounts stay. */
+/** Fold this party into another one: its projects move, its bank accounts are switched off. */
 export function MergeDialog({ party, onClose }: { party: PartyDetail; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [intoId, setIntoId] = useState<string | null>(null);
@@ -85,8 +85,8 @@ export function MergeDialog({ party, onClose }: { party: PartyDetail; onClose: (
               <p className="font-medium">This cannot be undone.</p>
               <p>
                 {party.tallyName} is switched off and becomes read-only. Projects that name it as
-                the client move to the party you keep. Its bank accounts stay with it; add them to
-                the kept party if they are still needed.
+                the client move to the party you keep. Its bank accounts are switched off; add them
+                to the kept party if they are still needed.
               </p>
             </div>
           </div>

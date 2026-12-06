@@ -219,7 +219,7 @@ export function PartyMasterPage() {
         data={query.data}
         getRowId={(p) => p.id}
         isLoading={query.isPending}
-        error={query.isError ? query.error : undefined}
+        error={query.isError && !query.data ? query.error : undefined}
         onRetry={() => void query.refetch()}
         searchPlaceholder="Search parties…"
         initialSorting={[{ id: 'tallyName', desc: false }]}

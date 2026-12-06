@@ -43,5 +43,6 @@ export function saveBlob(blob: Blob, filename: string): void {
   document.body.append(link);
   link.click();
   link.remove();
-  URL.revokeObjectURL(url);
+  // Some browsers start the download after click() returns; free the URL a moment later.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
