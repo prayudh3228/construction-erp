@@ -26,7 +26,7 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 - Web: Party master list (filters, export, import, groups), party page (details, switch off, merge, bank accounts), import dialog (.xlsx/.csv, report, accept duplicates), project client picker. Links on the Accounts and finance and Purchase pages.
 - Assumptions A86 to A96; question Q9.
 - Milestone review (Sonnet, everything since Phase 0): no high-severity issue. Fixed: ids shaped like UUIDs gave 500 (audit, approval rules); project client vs merge race (share lock); merge now switches the duplicate's bank accounts off and audits each moved project; imported bank accounts audited under bank details; group locks while saving parties; user role-change lock order; similar-name keys kept initials; Excel numbers beyond 15 digits flagged; phone offline reopen refused past the session's absolute end.
-- Runs: see the PR.
+- Runs (06-12-2026): `pnpm test:clean` twice from an empty database, both passing (shared 394, API unit 39, web 361, mobile 74, integration 220). E2E 38/38 twice against a seeded local stack.
 
 ## Commands
 
