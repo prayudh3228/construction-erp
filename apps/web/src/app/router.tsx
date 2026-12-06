@@ -49,6 +49,13 @@ const CostCodesPage = lazy(() =>
   import('@/pages/CostCodesPage').then((m) => ({ default: m.CostCodesPage })),
 );
 
+const PartyMasterPage = lazy(() =>
+  import('@/pages/PartyMasterPage').then((m) => ({ default: m.PartyMasterPage })),
+);
+const PartyDetailPage = lazy(() =>
+  import('@/pages/PartyDetailPage').then((m) => ({ default: m.PartyDetailPage })),
+);
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -265,6 +272,26 @@ const costCodesRoute = createRoute({
   ),
 });
 
+const partyMasterRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'parties',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading party master…" />}>
+      <PartyMasterPage />
+    </Suspense>
+  ),
+});
+
+const partyDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'parties/$partyId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading party…" />}>
+      <PartyDetailPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -289,6 +316,8 @@ export const routeTree = rootRoute.addChildren([
     projectMasterRoute,
     projectDetailRoute,
     costCodesRoute,
+    partyMasterRoute,
+    partyDetailRoute,
     departmentRoute,
   ]),
 ]);

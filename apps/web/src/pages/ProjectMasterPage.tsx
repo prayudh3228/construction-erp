@@ -96,8 +96,8 @@ export function ProjectMasterPage() {
       {
         id: 'client',
         header: 'Client',
-        accessorFn: (p) => p.clientName ?? '',
-        cell: ({ row }) => row.original.clientName ?? '—',
+        accessorFn: (p) => p.clientPartyName ?? p.clientName ?? '',
+        cell: ({ row }) => row.original.clientPartyName ?? row.original.clientName ?? '—',
       },
     ],
     [],

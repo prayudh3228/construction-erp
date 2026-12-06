@@ -48,15 +48,23 @@ export function Textarea({ className, ...props }: ComponentProps<'textarea'>) {
 export const isStale = (e: unknown): boolean =>
   isApiError(e) && e.code === PROJECT_ERROR_CODES.stale;
 
-/** Shown when the project changed under the editor (409). Reload fetches the latest copy. */
-export function StaleNotice({ onReload, busy }: { onReload: () => void; busy?: boolean }) {
+/** Shown when the record changed under the editor (409). Reload fetches the latest copy. */
+export function StaleNotice({
+  onReload,
+  busy,
+  what = 'project',
+}: {
+  onReload: () => void;
+  busy?: boolean;
+  what?: string;
+}) {
   return (
     <div
       role="alert"
       className="flex flex-wrap items-center gap-3 rounded-md border border-warning/30 bg-warning-subtle p-3 text-sm text-warning-foreground"
     >
       <p className="flex-1">
-        Someone else changed this project after you opened it, so your change was not saved. Reload
+        Someone else changed this {what} after you opened it, so your change was not saved. Reload
         to see the latest version, then make your change again.
       </p>
       <Button variant="outline" size="sm" onClick={onReload} loading={busy}>

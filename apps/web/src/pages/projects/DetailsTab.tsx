@@ -1,5 +1,7 @@
 import { type ProjectDetail, stateName, updateProjectRequestSchema } from '@erp/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useSession } from '@/app/auth';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toaster';
@@ -16,6 +18,26 @@ import {
   fieldsInputOf,
   valuesOfProject,
 } from './ProjectForm';
+
+/** The party master client as a link to its page (for people who may open the Party master). */
+export function ClientLink({
+  project,
+}: {
+  project: Pick<ProjectDetail, 'clientPartyId' | 'clientPartyName'>;
+}) {
+  const session = useSession();
+  if (!project.clientPartyId || !project.clientPartyName) return null;
+  if (!session?.can('parties', 'view')) return <>{project.clientPartyName}</>;
+  return (
+    <Link
+      to="/parties/$partyId"
+      params={{ partyId: project.clientPartyId }}
+      className="text-primary underline underline-offset-4 hover:no-underline"
+    >
+      {project.clientPartyName}
+    </Link>
+  );
+}
 
 function Item({
   label,
@@ -72,7 +94,12 @@ export function DetailsTab({
         <Item label="Name">{project.name}</Item>
         <Item label="City">{project.city}</Item>
         <Item label="State">{project.stateCode ? (stateName(project.stateCode) ?? '') : ''}</Item>
-        <Item label="Client">{project.clientName}</Item>
+        <Item label="Client">
+          {project.clientPartyId ? <ClientLink project={project} /> : project.clientName}
+        </Item>
+        {project.clientPartyId && project.clientName && (
+          <Item label="Client name (free text)">{project.clientName}</Item>
+        )}
         <Item label="Site address">{project.siteAddress}</Item>
         <Item label="Estimated start">{showDate(project.estimatedStart)}</Item>
         <Item label="Estimated completion">{showDate(project.estimatedCompletion)}</Item>
@@ -137,6 +164,11 @@ function EditForm({
     <form noValidate onSubmit={submit} className="max-w-3xl space-y-4" aria-label="Edit project">
       <ProjectFields
         mode="edit"
+        currentClient={
+          project.clientPartyId && project.clientPartyName
+            ? { id: project.clientPartyId, name: project.clientPartyName }
+            : null
+        }
         values={values}
         errors={submitted ? errors : {}}
         typeLocked={!planned}

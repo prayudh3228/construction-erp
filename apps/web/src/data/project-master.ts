@@ -9,11 +9,11 @@ import {
   type UpdateBlockRequest,
   type UpdateCostCodeRequest,
   type UpdateProjectRequest,
-  CLIENT_HEADER,
 } from '@erp/shared';
 import { type QueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
-import { ApiRequestError, apiFetch, markApiActivity } from '@/api/client';
+import { apiFetch } from '@/api/client';
+import { downloadCsv } from '@/api/download';
 
 /** The project master and cost code calls the web app makes. Tests swap in a fake. */
 export interface ProjectMasterClient {
@@ -41,46 +41,6 @@ export interface ProjectMasterClient {
 /** The shared package types the answers; the API already validated them. */
 const as = <T>() => z.custom<T>((v) => typeof v === 'object' && v !== null);
 const list = <T>() => z.custom<T[]>((v) => Array.isArray(v));
-
-/** Fetch a CSV and hand it to the browser as a file download (same approach as the audit log). */
-async function downloadCsv(path: string, fallbackName: string): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(`/api${path}`, {
-      credentials: 'same-origin',
-      headers: { [CLIENT_HEADER]: 'web' },
-    });
-  } catch {
-    throw new ApiRequestError(
-      0,
-      'NETWORK_ERROR',
-      'Could not reach the server. Check your connection and try again.',
-    );
-  }
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as {
-      code?: string;
-      message?: string;
-      details?: string[];
-    } | null;
-    throw new ApiRequestError(
-      res.status,
-      body?.code ?? 'HTTP_ERROR',
-      body?.message ?? `The server answered ${res.status}.`,
-      body?.details ?? [],
-    );
-  }
-  markApiActivity();
-  const url = URL.createObjectURL(await res.blob());
-  const link = document.createElement('a');
-  link.href = url;
-  const named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1];
-  link.download = named ?? fallbackName;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
-}
 
 const projectPath = (id: string) => `/projects/${encodeURIComponent(id)}`;
 
