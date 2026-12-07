@@ -62,6 +62,10 @@ const IntakeDetailPage = lazy(() =>
   import('@/pages/IntakeDetailPage').then((m) => ({ default: m.IntakeDetailPage })),
 );
 
+const BudgetsPage = lazy(() =>
+  import('@/pages/BudgetsPage').then((m) => ({ default: m.BudgetsPage })),
+);
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -261,6 +265,9 @@ const projectMasterRoute = createRoute({
 const projectDetailRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'projects/$projectId',
+  // `?tab=` picks the open tab (for example `budget`); the page ignores names it does not know.
+  validateSearch: (s: Record<string, unknown>): { tab?: string } =>
+    typeof s.tab === 'string' && s.tab !== '' ? { tab: s.tab } : {},
   component: () => (
     <Suspense fallback={<LoadingState label="Loading project…" />}>
       <ProjectDetailPage />
@@ -318,6 +325,16 @@ const intakeDetailRoute = createRoute({
   ),
 });
 
+const budgetsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'budgets',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading budgets…" />}>
+      <BudgetsPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -346,6 +363,7 @@ export const routeTree = rootRoute.addChildren([
     partyDetailRoute,
     intakesRoute,
     intakeDetailRoute,
+    budgetsRoute,
     departmentRoute,
   ]),
 ]);

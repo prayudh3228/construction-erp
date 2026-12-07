@@ -393,7 +393,7 @@ interface DepartmentLink {
   id: string;
   title: string;
   text: string;
-  to: '/projects' | '/cost-codes' | '/parties' | '/intakes';
+  to: '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets';
   button: string;
 }
 
@@ -433,6 +433,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'Enquiries and tenders waiting for a decision, with their papers. An approved one becomes a project.',
         to: '/intakes',
         button: 'Open project intake',
+      },
+      {
+        show: session?.can('estimates', 'view'),
+        id: 'budgets-heading',
+        title: 'Budgets: all projects',
+        text: "Each project's current budget baseline and any estimate waiting for approval.",
+        to: '/budgets',
+        button: 'Open budgets',
       },
     ],
     finance: [partyMaster],
