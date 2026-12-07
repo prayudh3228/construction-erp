@@ -100,7 +100,9 @@ export function estimateSubmitProblems(
       const state = codeState(l.costCodeId);
       if (state === undefined) problems.push(`${name(l)}: the cost code is not in this project.`);
       else if (state === 'not_usable') {
-        problems.push(`${name(l)}: the cost code is a heading or switched off; use a code under it.`);
+        problems.push(
+          `${name(l)}: the cost code is a heading or switched off; use a code under it.`,
+        );
       }
     }
     if (l.rate === null) problems.push(`${name(l)}: enter the rate.`);
@@ -153,11 +155,7 @@ export type UpdateEstimateRequest = z.output<typeof updateEstimateRequestSchema>
 export const estimateLineInputSchema = z.object({
   costCodeId: z.uuid('Choose a cost code.').nullable(),
   itemRef: nullableText(ESTIMATE_ITEM_REF_MAX).optional(),
-  description: z
-    .string()
-    .trim()
-    .min(1, 'Enter the description.')
-    .max(ESTIMATE_DESCRIPTION_MAX),
+  description: z.string().trim().min(1, 'Enter the description.').max(ESTIMATE_DESCRIPTION_MAX),
   unit: z.string().trim().min(1, 'Enter the unit.').max(ESTIMATE_UNIT_MAX),
   quantity: quantityText,
   /** Paise; null while not yet priced (a draft may hold unpriced lines). */

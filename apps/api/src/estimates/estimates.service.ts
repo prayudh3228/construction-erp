@@ -64,7 +64,8 @@ const STATUS: Record<Estimate['status'], EstimateStatus> = {
 
 const qtyOf = (d: Prisma.Decimal): string => d.toFixed(3);
 const isoOf = (d: Date): IsoDate => d.toISOString().slice(0, 10);
-const label = (code: string, version: number) => `${code} estimate ${estimateVersionLabel(version)}`;
+const label = (code: string, version: number) =>
+  `${code} estimate ${estimateVersionLabel(version)}`;
 
 export function estimateNotFound() {
   return apiError(
@@ -204,6 +205,12 @@ export class EstimatesService {
     return row;
   }
 
+  /** The next updatedAt: now, but always later than the last one, so a stale read is caught. */
+  private stamp(row: Estimate): Date {
+    const now = this.clock.now();
+    return now.getTime() > row.updatedAt.getTime() ? now : new Date(row.updatedAt.getTime() + 1);
+  }
+
   private async projectCode(db: Db, projectId: string): Promise<string> {
     return (await db.project.findUniqueOrThrow({ where: { id: projectId } })).code;
   }
@@ -218,13 +225,14 @@ export class EstimatesService {
 
   /** Recount the total and move updatedAt on; answers the saved row. */
   private async touch(tx: Tx, id: string): Promise<Estimate> {
+    const row = await tx.estimate.findUniqueOrThrow({ where: { id } });
     const agg = await tx.estimateLine.aggregate({
       where: { estimateId: id },
       _sum: { amountPaise: true },
     });
     return tx.estimate.update({
       where: { id },
-      data: { totalPaise: agg._sum.amountPaise ?? 0n, updatedAt: this.clock.now() },
+      data: { totalPaise: agg._sum.amountPaise ?? 0n, updatedAt: this.stamp(row) },
     });
   }
 
@@ -246,7 +254,10 @@ export class EstimatesService {
     });
     const views = lines.map(toLineView);
 
-    const groups = new Map<string, { code: string | null; name: string | null; amount: bigint; lines: number }>();
+    const groups = new Map<
+      string,
+      { code: string | null; name: string | null; amount: bigint; lines: number }
+    >();
     for (const l of lines) {
       const key = l.costCodeId ?? '';
       const g = groups.get(key) ?? {
@@ -330,19 +341,16 @@ export class EstimatesService {
       makerUserId: row.submittedById ?? '',
       approvals: given.map((g) => ({ userId: g.userId, roleKey: g.roleKey })),
     };
-    const state =
-      row.status === 'SUBMITTED' ? approvalState(found.policy, amount, ctx) : null;
-    let refusal: string | null = null;
-    if (row.status !== 'SUBMITTED') refusal = APPROVAL_REFUSALS.alreadyApproved;
-    else if (!hasGrant(auth.role.grants, 'estimates', 'approve')) {
-      refusal = APPROVAL_REFUSALS.notYourLevel;
-    } else {
-      const r = this.refusalFor(found.policy, amount, row, ctx, {
-        userId: auth.user.id,
-        roleKey: auth.role.key,
-      });
-      refusal = r;
-    }
+    const state = row.status === 'SUBMITTED' ? approvalState(found.policy, amount, ctx) : null;
+    const refusal: string | null =
+      row.status !== 'SUBMITTED'
+        ? APPROVAL_REFUSALS.alreadyApproved
+        : !hasGrant(auth.role.grants, 'estimates', 'approve')
+          ? APPROVAL_REFUSALS.notYourLevel
+          : this.refusalFor(found.policy, amount, row, ctx, {
+              userId: auth.user.id,
+              roleKey: auth.role.key,
+            });
     return {
       amount: amount.toString(),
       date,
@@ -523,7 +531,7 @@ export class EstimatesService {
       if (title === row.title && note === row.note) return this.summary(tx, row);
       const saved = await tx.estimate.update({
         where: { id },
-        data: { title, note, updatedAt: this.clock.now() },
+        data: { title, note, updatedAt: this.stamp(row) },
       });
       const code = await this.projectCode(tx, row.projectId);
       await this.audit.record(
@@ -554,7 +562,8 @@ export class EstimatesService {
   ): string | null {
     const c = codes.get(costCodeId);
     if (!c) return `${field}: There is no such cost code in this project.`;
-    if (!c.usable) return `${field}: This cost code is a heading or switched off; use a code under it.`;
+    if (!c.usable)
+      return `${field}: This cost code is a heading or switched off; use a code under it.`;
     return null;
   }
 
@@ -850,7 +859,7 @@ export class EstimatesService {
           submittedByName: auth.user.displayName,
           submittedAt: this.clock.now(),
           returnReason: null,
-          updatedAt: this.clock.now(),
+          updatedAt: this.stamp(fresh),
         },
       });
       const steps = approvalRoute(policy.policy, fresh.totalPaise as Paise);
@@ -893,7 +902,7 @@ export class EstimatesService {
         );
       }
       this.assertFresh(row, expectedUpdatedAt);
-      const saved = await this.backToDraft(tx, id, null);
+      const saved = await this.backToDraft(tx, row, null);
       const code = await this.projectCode(tx, row.projectId);
       await this.audit.record(
         {
@@ -912,9 +921,9 @@ export class EstimatesService {
     });
   }
 
-  private backToDraft(tx: Tx, id: string, reason: string | null): Promise<Estimate> {
+  private backToDraft(tx: Tx, row: Estimate, reason: string | null): Promise<Estimate> {
     return tx.estimate.update({
-      where: { id },
+      where: { id: row.id },
       data: {
         status: 'DRAFT',
         estimateDate: null,
@@ -923,7 +932,7 @@ export class EstimatesService {
         submittedById: null,
         submittedByName: null,
         returnReason: reason,
-        updatedAt: this.clock.now(),
+        updatedAt: this.stamp(row),
       },
     });
   }
@@ -991,7 +1000,7 @@ export class EstimatesService {
         if (after.status === 'pending') {
           const saved = await tx.estimate.update({
             where: { id },
-            data: { updatedAt: this.clock.now() },
+            data: { updatedAt: this.stamp(row) },
           });
           await this.audit.record(
             {
@@ -1017,7 +1026,7 @@ export class EstimatesService {
         }
         const saved = await tx.estimate.update({
           where: { id },
-          data: { status: 'APPROVED', approvedAt: this.clock.now(), updatedAt: this.clock.now() },
+          data: { status: 'APPROVED', approvedAt: this.clock.now(), updatedAt: this.stamp(row) },
         });
         await this.audit.record(
           {
@@ -1072,7 +1081,7 @@ export class EstimatesService {
       ) {
         throw refused(APPROVAL_REFUSALS.notYourLevel);
       }
-      const saved = await this.backToDraft(tx, id, req.reason);
+      const saved = await this.backToDraft(tx, row, req.reason);
       const code = await this.projectCode(tx, row.projectId);
       await this.audit.record(
         {

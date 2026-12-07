@@ -267,6 +267,22 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'PATCH /api/boqs/:id/items/:itemId': 'documents:edit',
   'POST /api/boqs/:id/approve': 'documents:approve',
   'DELETE /api/boqs/:id': 'documents:delete',
+  'GET /api/estimates': 'estimates:view',
+  'POST /api/estimates': 'estimates:create',
+  'GET /api/estimates/:id': 'estimates:view',
+  'GET /api/estimates/:id/export': 'estimates:export',
+  'PATCH /api/estimates/:id': 'estimates:edit',
+  'POST /api/estimates/:id/lines': 'estimates:edit',
+  'PATCH /api/estimates/:id/lines/:lineId': 'estimates:edit',
+  'DELETE /api/estimates/:id/lines/:lineId': 'estimates:edit',
+  'POST /api/estimates/:id/submit': 'estimates:edit',
+  'POST /api/estimates/:id/withdraw': 'estimates:edit',
+  'POST /api/estimates/:id/approve': 'estimates:approve',
+  'POST /api/estimates/:id/return': 'estimates:approve',
+  'DELETE /api/estimates/:id': 'estimates:delete',
+  'GET /api/budgets': 'estimates:view',
+  'GET /api/budgets/summary': 'estimates:view',
+  'GET /api/budgets/export': 'estimates:export',
   'GET /api/parties': 'parties:view',
   'GET /api/parties/export': 'parties:export',
   'POST /api/parties/check': 'parties:view',
@@ -335,6 +351,7 @@ describe('every real route', () => {
         .replace(':blockId', ZERO_ID)
         .replace(':accountId', ZERO_ID)
         .replace(':itemId', ZERO_ID)
+        .replace(':lineId', ZERO_ID)
         .replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;
