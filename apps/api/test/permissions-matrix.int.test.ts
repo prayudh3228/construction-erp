@@ -234,6 +234,39 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'PATCH /api/cost-codes/:id': 'cost_codes:edit',
   'DELETE /api/cost-codes/:id': 'cost_codes:delete',
   'GET /api/projects/client-options': 'projects:edit',
+  'GET /api/document-folders': 'documents:view',
+  'POST /api/document-folders': 'documents:create',
+  'PATCH /api/document-folders/:id': 'documents:edit',
+  'DELETE /api/document-folders/:id': 'documents:delete',
+  'GET /api/documents/limits': 'documents:view',
+  'GET /api/documents': 'documents:view',
+  'POST /api/documents': 'documents:create',
+  'GET /api/documents/:id': 'documents:view',
+  'GET /api/documents/:id/download': 'documents:view',
+  'POST /api/documents/:id/versions': 'documents:edit',
+  'PATCH /api/documents/:id': 'documents:edit',
+  'DELETE /api/documents/:id': 'documents:delete',
+  'POST /api/documents/:id/restore': 'documents:delete',
+  'GET /api/admin/settings/documents': 'settings:view',
+  'PUT /api/admin/settings/documents': 'settings:edit',
+  'GET /api/intakes': 'documents:view',
+  'GET /api/intakes/export': 'documents:export',
+  'GET /api/intakes/client-options': 'documents:create',
+  'GET /api/intakes/:id': 'documents:view',
+  'POST /api/intakes': 'documents:create',
+  'PATCH /api/intakes/:id': 'documents:edit',
+  'POST /api/intakes/:id/decision': 'documents:approve',
+  'POST /api/intakes/:id/convert': 'documents:edit',
+  'DELETE /api/intakes/:id': 'documents:delete',
+  'GET /api/boqs': 'documents:view',
+  'POST /api/boqs/import': 'documents:create',
+  'GET /api/boqs/:id': 'documents:view',
+  'GET /api/boqs/:id/export': 'documents:export',
+  'POST /api/boqs/:id/revise': 'documents:create',
+  'PATCH /api/boqs/:id': 'documents:edit',
+  'PATCH /api/boqs/:id/items/:itemId': 'documents:edit',
+  'POST /api/boqs/:id/approve': 'documents:approve',
+  'DELETE /api/boqs/:id': 'documents:delete',
   'GET /api/parties': 'parties:view',
   'GET /api/parties/export': 'parties:export',
   'POST /api/parties/check': 'parties:view',
@@ -301,6 +334,7 @@ describe('every real route', () => {
         .replace(':id', ZERO_ID)
         .replace(':blockId', ZERO_ID)
         .replace(':accountId', ZERO_ID)
+        .replace(':itemId', ZERO_ID)
         .replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;

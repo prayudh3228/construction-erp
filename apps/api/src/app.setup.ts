@@ -18,6 +18,10 @@ export function configureApp(app: INestApplication): void {
   if (env.TRUST_PROXY) (app as NestExpressApplication).set('trust proxy', 1);
   // A party import file (up to 500 rows read in the browser) may be bigger than other requests.
   app.use(`/${API_PREFIX}/parties/import`, json({ limit: '2mb' }));
+  // A BOQ sheet (up to 5,000 lines read in the browser) is bigger than other requests too.
+  app.use(`/${API_PREFIX}/boqs/import`, json({ limit: '3mb' }));
+  // Document uploads (application/octet-stream) are read in the controller, after sign-in and
+  // permission checks, never by a body parser here (see documents/upload-body.ts).
   // Room for a 256 KB logo sent as a data URL (base64 adds a third); everything else is small.
   (app as NestExpressApplication).useBodyParser('json', { limit: '400kb' });
   app.use(helmet());

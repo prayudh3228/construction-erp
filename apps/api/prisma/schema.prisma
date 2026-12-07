@@ -204,6 +204,11 @@ model Project {
   assignments         ProjectAssignment[]
   blocks              ProjectBlock[]
   costCodes           CostCode[]
+  /// The intake this project was made from (Phase 7), if any.
+  intake              ProjectIntake?
+  documentFolders     DocumentFolder[]
+  documents           Document[]
+  boqs                Boq[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -241,6 +246,7 @@ model CostCode {
   parentId    String?    @map("parent_id") @db.Uuid
   parent      CostCode?  @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
   children    CostCode[] @relation("costCodeTree")
+  boqItems    BoqItem[]
   createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -515,6 +521,7 @@ model Party {
   updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
   bankAccounts     PartyBankAccount[]
   clientProjects   Project[]
+  clientIntakes    ProjectIntake[]
 
   @@index([groupId])
   @@index([pan])
@@ -548,4 +555,196 @@ model PartyBankAccount {
   @@unique([partyId, numberHash])
   @@index([numberHash])
   @@map("party_bank_accounts")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 7: project intake, documents and BOQ
+
+enum IntakeStatus {
+  OPEN
+  APPROVED
+  DECLINED
+  CONVERTED
+
+  @@map("intake_status")
+}
+
+/// A new piece of work written down before it becomes a project. Approved by someone with
+/// documents APPROVE, then made into a planned project once (projectId, final).
+model ProjectIntake {
+  id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// From the "intake" numbering series.
+  number              String       @unique
+  title               String
+  type                ProjectType
+  /// INTAKE_SOURCES in packages/shared/src/documents/intake.ts.
+  source              String
+  status              IntakeStatus @default(OPEN)
+  receivedOn          DateTime     @map("received_on") @db.Date
+  dueOn               DateTime?    @map("due_on") @db.Date
+  city                String
+  stateCode           String?      @map("state_code")
+  siteAddress         String?      @map("site_address")
+  clientName          String?      @map("client_name")
+  clientPartyId       String?      @map("client_party_id") @db.Uuid
+  clientParty         Party?       @relation(fields: [clientPartyId], references: [id], onDelete: Restrict)
+  contactPerson       String?      @map("contact_person")
+  contactPhone        String?      @map("contact_phone")
+  /// Paise: the size of the work as the client or tender states it (not our price).
+  estimatedValue      BigInt?      @map("estimated_value")
+  estimatedStart      DateTime?    @map("estimated_start") @db.Date
+  estimatedCompletion DateTime?    @map("estimated_completion") @db.Date
+  scope               String?
+  decisionNote        String?      @map("decision_note")
+  decidedAt           DateTime?    @map("decided_at") @db.Timestamptz(3)
+  decidedById         String?      @map("decided_by_id") @db.Uuid
+  decidedByName       String?      @map("decided_by_name")
+  projectId           String?      @unique @map("project_id") @db.Uuid
+  project             Project?     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  createdById         String?      @map("created_by_id") @db.Uuid
+  createdByName       String?      @map("created_by_name")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  documents           Document[]
+
+  @@index([status])
+  @@index([clientPartyId])
+  @@map("project_intakes")
+}
+
+/// A folder in a project's document store. Names are unique among siblings, ignoring case
+/// (index in the migration); a folder and its parent belong to the same project (trigger).
+model DocumentFolder {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId String           @map("project_id") @db.Uuid
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  parentId  String?          @map("parent_id") @db.Uuid
+  parent    DocumentFolder?  @relation("folderTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  DocumentFolder[] @relation("folderTree")
+  name      String
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  documents Document[]
+
+  @@index([projectId])
+  @@index([parentId])
+  @@map("document_folders")
+}
+
+/// A stored file: in a project folder, or attached to an intake (exactly one; CHECK). Deleting
+/// only marks it (deleted_at), so it can be restored and its versions stay on record.
+model Document {
+  id            String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String?           @map("project_id") @db.Uuid
+  project       Project?          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  folderId      String?           @map("folder_id") @db.Uuid
+  folder        DocumentFolder?   @relation(fields: [folderId], references: [id], onDelete: Restrict)
+  intakeId      String?           @map("intake_id") @db.Uuid
+  intake        ProjectIntake?    @relation(fields: [intakeId], references: [id], onDelete: Restrict)
+  title         String
+  /// The newest version's number (versions are 1, 2, 3...).
+  versionCount  Int               @default(1) @map("version_count")
+  deletedAt     DateTime?         @map("deleted_at") @db.Timestamptz(3)
+  deletedById   String?           @map("deleted_by_id") @db.Uuid
+  deletedByName String?           @map("deleted_by_name")
+  createdById   String?           @map("created_by_id") @db.Uuid
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  versions      DocumentVersion[]
+
+  @@index([projectId, folderId])
+  @@index([intakeId])
+  @@map("documents")
+}
+
+/// One uploaded file of a document. Never changed or removed (trigger); the bytes live in the
+/// document storage under storage_key.
+model DocumentVersion {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  documentId     String   @map("document_id") @db.Uuid
+  document       Document @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  versionNo      Int      @map("version_no")
+  fileName       String   @map("file_name")
+  contentType    String   @map("content_type")
+  sizeBytes      Int      @map("size_bytes")
+  sha256         String
+  storageKey     String   @unique @map("storage_key")
+  note           String?
+  uploadedById   String?  @map("uploaded_by_id") @db.Uuid
+  uploadedByName String?  @map("uploaded_by_name")
+  uploadedAt     DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(3)
+
+  @@unique([documentId, versionNo])
+  @@index([sha256])
+  @@map("document_versions")
+}
+
+/// Company document settings (one row, id 1): default folders for new projects, upload limit.
+model DocumentSettings {
+  id             Int      @id @default(1)
+  defaultFolders String[] @map("default_folders")
+  maxFileMb      Int      @map("max_file_mb")
+  updatedById    String?  @map("updated_by_id") @db.Uuid
+  updatedByName  String?  @map("updated_by_name")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("document_settings")
+}
+
+enum BoqStatus {
+  DRAFT
+  APPROVED
+  SUPERSEDED
+
+  @@map("boq_status")
+}
+
+/// One revision of a project's bill of quantities. Only a draft changes; at most one approved
+/// (current) revision per project (partial unique index); the database refuses other changes.
+model Boq {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  revision       Int
+  title          String
+  status         BoqStatus @default(DRAFT)
+  sourceFileName String?   @map("source_file_name")
+  note           String?
+  createdById    String?   @map("created_by_id") @db.Uuid
+  createdByName  String?   @map("created_by_name")
+  approvedById   String?   @map("approved_by_id") @db.Uuid
+  approvedByName String?   @map("approved_by_name")
+  approvedAt     DateTime? @map("approved_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  items          BoqItem[]
+
+  @@unique([projectId, revision])
+  @@map("boqs")
+}
+
+/// A line of a BOQ: a heading (level 1-3) or an item (unit, quantity, optional rate). Amount is
+/// quantity x rate rounded half up to the paisa (CHECKs in the migration keep the shape).
+model BoqItem {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  boqId       String    @map("boq_id") @db.Uuid
+  boq         Boq       @relation(fields: [boqId], references: [id], onDelete: Cascade)
+  position    Int
+  kind        String
+  level       Int?
+  itemRef     String?   @map("item_ref")
+  description String
+  unit        String?
+  quantity    Decimal?  @db.Decimal(15, 3)
+  /// Paise (tender pricing).
+  ratePaise   BigInt?   @map("rate_paise")
+  amountPaise BigInt?   @map("amount_paise")
+  costCodeId  String?   @map("cost_code_id") @db.Uuid
+  costCode    CostCode? @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
+  /// The spreadsheet row it came from, when imported.
+  sourceLine  Int?      @map("source_line")
+
+  @@unique([boqId, position])
+  @@index([costCodeId])
+  @@map("boq_items")
 }

@@ -6,6 +6,8 @@ import { FAKE_PASSWORD, roleAccess, signIn } from '@/test/fake-auth';
 import { fakeBranding } from '@/test/fake-branding';
 import { FAKE_TODAY, fakeCompanyProfile, fakeSettings } from '@/test/fake-settings';
 import { renderApp } from '@/test/render-app';
+import { type DocumentsClient, setDocumentsClient } from '@/data/documents';
+import { vi } from 'vitest';
 
 const signInAdmin = () => signIn(roleAccess('admin'), 'Test Admin', { role: 'admin' });
 type User = ReturnType<typeof renderApp>['user'];
@@ -555,5 +557,73 @@ describe('Company settings: access', () => {
     await user.click(await screen.findByRole('button', { name: 'Add limits for Payments' }));
     const dialog = await screen.findByRole('dialog');
     expect(await axeViolations(dialog)).toEqual([]);
+  });
+});
+
+describe('Company settings: documents', () => {
+  const view = (over: Record<string, unknown> = {}) => ({
+    defaultFolders: ['Drawings', 'Contracts'],
+    maxFileMb: 25,
+    updatedAt: null,
+    updatedByName: null,
+    serverMaxFileMb: 50,
+    ...over,
+  });
+  const stub = () => {
+    const saveSettings = vi.fn(async (input: { defaultFolders: string[]; maxFileMb: number }) =>
+      view(input),
+    );
+    setDocumentsClient({
+      getSettings: vi.fn(async () => view()),
+      saveSettings,
+    } as unknown as DocumentsClient);
+    return saveSettings;
+  };
+
+  it('edits the default folders and the largest file, and saves', async () => {
+    const saveSettings = stub();
+    const { user } = await openTab('Documents', 'Document settings');
+    expect(await screen.findByLabelText('Folder 1')).toHaveValue('Drawings');
+    expect(screen.getByLabelText('Largest file (MB)')).toHaveValue('25');
+    expect(screen.getByText(/verify with the company before go-live/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove folder 2' }));
+    await user.click(screen.getByRole('button', { name: 'Add folder' }));
+    await user.type(screen.getByLabelText('Folder 2'), 'Photos');
+    await user.clear(screen.getByLabelText('Largest file (MB)'));
+    await user.type(screen.getByLabelText('Largest file (MB)'), '40');
+    await user.click(screen.getByRole('button', { name: 'Save document settings' }));
+    await waitFor(() =>
+      expect(saveSettings).toHaveBeenCalledWith({
+        defaultFolders: ['Drawings', 'Photos'],
+        maxFileMb: 40,
+      }),
+    );
+    expect(await screen.findByText('Document settings saved.')).toBeInTheDocument();
+  });
+
+  it('refuses an empty or repeated folder name and a size above the server limit', async () => {
+    const saveSettings = stub();
+    const { user } = await openTab('Documents', 'Document settings');
+    await screen.findByLabelText('Folder 1');
+    await user.click(screen.getByRole('button', { name: 'Add folder' }));
+    await user.clear(screen.getByLabelText('Largest file (MB)'));
+    await user.type(screen.getByLabelText('Largest file (MB)'), '60');
+    await user.click(screen.getByRole('button', { name: 'Save document settings' }));
+    expect(await screen.findByText('Enter the folder name.')).toBeInTheDocument();
+    expect(screen.getByText('The server accepts at most 50 MB.')).toBeInTheDocument();
+    expect(saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('is read-only without settings:edit', async () => {
+    stub();
+    signIn(userAccessFor({ settings: ['view'] }, false), 'Viewer');
+    const { user } = renderApp('/admin/settings');
+    await user.click(await screen.findByRole('tab', { name: 'Documents' }));
+    expect(await screen.findByLabelText('Folder 1')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Add folder' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save document settings' }),
+    ).not.toBeInTheDocument();
   });
 });

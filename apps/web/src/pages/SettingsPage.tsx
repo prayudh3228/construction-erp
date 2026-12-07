@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ApprovalsTab } from './settings/ApprovalsTab';
 import { BrandingTab } from './settings/BrandingTab';
 import { CompanyTab } from './settings/CompanyTab';
+import { DocumentsTab } from './settings/DocumentsTab';
 import { NumberingTab } from './settings/NumberingTab';
 import { SecurityTab } from './settings/SecurityTab';
 
@@ -33,7 +34,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Company settings"
-        description="Company details, branding, document numbering, approval limits and sign-in rules."
+        description="Company details, branding, document numbering, approval limits, documents and sign-in rules."
       />
       <Tabs defaultValue="company">
         <TabsList aria-label="Settings sections">
@@ -41,6 +42,7 @@ export function SettingsPage() {
           <TabsTrigger value="branding">Branding</TabsTrigger>
           <TabsTrigger value="numbering">Numbering</TabsTrigger>
           <TabsTrigger value="approvals">Approval limits</TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="signin">Sign-in</TabsTrigger>
         </TabsList>
         <TabsContent value="company">
@@ -54,6 +56,9 @@ export function SettingsPage() {
         </TabsContent>
         <TabsContent value="approvals">
           <ApprovalsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="documents">
+          <DocumentsTab canEdit={canEdit} />
         </TabsContent>
         <TabsContent value="signin">
           <SecurityTab canEdit={canEdit} />

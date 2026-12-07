@@ -71,6 +71,15 @@ export const envSchema = z
     }),
     /** A half-signed-in session (password accepted, two-factor pending) lasts this long. */
     AUTH_MFA_PENDING_MINUTES: z.coerce.number().int().min(2).max(60).default(10),
+
+    // Documents (Phase 7)
+    /**
+     * Where uploaded files are kept on local disk (a Docker volume in Compose). Relative paths
+     * are taken from the API's working folder. An S3-compatible store can replace it later.
+     */
+    DOCUMENT_STORAGE_DIR: z.string().min(1).default('./storage/documents'),
+    /** Hard ceiling for one upload (MB); the Documents setting may only lower it. */
+    DOCUMENT_MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(100),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.AUTH_DEMO_LOGIN) {

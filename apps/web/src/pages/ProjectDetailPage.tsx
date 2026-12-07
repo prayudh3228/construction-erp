@@ -16,6 +16,8 @@ import {
   projectMasterClient,
   projectMasterKeys,
 } from '@/data/project-master';
+import { BoqTab } from './documents/BoqTab';
+import { DocumentsTab } from './documents/DocumentsTab';
 import { BlocksTab } from './projects/BlocksTab';
 import { CostCodesPanel } from './projects/CostCodesPanel';
 import { DetailsTab } from './projects/DetailsTab';
@@ -139,6 +141,8 @@ export function ProjectDetailPage() {
           <TabsTrigger value="status">Status</TabsTrigger>
           <TabsTrigger value="blocks">Blocks</TabsTrigger>
           <TabsTrigger value="cost-codes">Cost codes</TabsTrigger>
+          <TabsTrigger value="documents">Documents</TabsTrigger>
+          <TabsTrigger value="boq">BOQ</TabsTrigger>
         </TabsList>
         <TabsContent value="details">
           <DetailsTab
@@ -169,6 +173,12 @@ export function ProjectDetailPage() {
               description="Ask an Admin if you need it."
             />
           )}
+        </TabsContent>
+        <TabsContent value="documents">
+          <DocumentsTab projectId={p.id} />
+        </TabsContent>
+        <TabsContent value="boq">
+          <BoqTab projectId={p.id} />
         </TabsContent>
       </Tabs>
       {deleting && (

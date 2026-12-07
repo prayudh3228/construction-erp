@@ -38,6 +38,7 @@ export const NUMBERING_SCOPES = ['company', 'project'] as const;
 export type NumberingScope = (typeof NUMBERING_SCOPES)[number];
 
 export const DOCUMENT_TYPES: readonly DocumentTypeInfo[] = [
+  doc('intake', 'Project intake (enquiry)', 'documents', 'INT/{FY}/{SEQ:4}', 'company', 7),
   doc(
     'indent',
     'Indent (material request)',
