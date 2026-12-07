@@ -17,6 +17,7 @@ import {
 import { vi } from 'vitest';
 import { ApiRequestError } from '@/api/client';
 import { type ProjectMasterClient, setProjectMasterClient } from '@/data/project-master';
+import { PARTY_CLIENT, fakeParties } from './fake-parties';
 
 const err = (status: number, code: string, message: string) =>
   new ApiRequestError(status, code, message);
@@ -38,6 +39,8 @@ function project(over: Partial<ProjectDetail> & Pick<ProjectDetail, 'id' | 'code
     stateCode: '27',
     siteAddress: null,
     clientName: null,
+    clientPartyId: null,
+    clientPartyName: null,
     description: null,
     estimatedStart: null,
     estimatedCompletion: null,
@@ -52,6 +55,9 @@ function project(over: Partial<ProjectDetail> & Pick<ProjectDetail, 'id' | 'code
     ...over,
   };
 }
+
+const partyName = (id: string | null | undefined): string | null =>
+  (id && fakeParties.parties.find((p) => p.id === id)?.tallyName) || null;
 
 function seedProjects(): ProjectDetail[] {
   return [
@@ -76,6 +82,8 @@ function seedProjects(): ProjectDetail[] {
       city: 'Nashik',
       estimatedStart: '2027-02-01',
       estimatedCompletion: '2028-06-30',
+      clientPartyId: PARTY_CLIENT,
+      clientPartyName: 'Riverside Estates Pvt Ltd (demo client)',
     }),
     project({ id: P_NO_DATES, code: 'PRJ-005', name: 'Hilltop Villas', city: 'Pune' }),
     project({
@@ -192,6 +200,8 @@ export class FakeProjectMaster implements ProjectMasterClient {
       stateCode: input.stateCode ?? null,
       siteAddress: input.siteAddress ?? null,
       clientName: input.clientName ?? null,
+      clientPartyId: input.clientPartyId ?? null,
+      clientPartyName: partyName(input.clientPartyId),
       description: input.description ?? null,
       estimatedStart: input.estimatedStart ?? null,
       estimatedCompletion: input.estimatedCompletion ?? null,
@@ -214,7 +224,11 @@ export class FakeProjectMaster implements ProjectMasterClient {
     }
     const { expectedUpdatedAt: _e, ...fields } = input;
     void _e;
-    return { ...this.save({ ...p, ...fields, updatedAt: nextStamp() } as ProjectDetail) };
+    const named =
+      'clientPartyId' in fields ? { clientPartyName: partyName(fields.clientPartyId) } : {};
+    return {
+      ...this.save({ ...p, ...fields, ...named, updatedAt: nextStamp() } as ProjectDetail),
+    };
   });
 
   changeStatus = vi.fn(async (id: string, input: ChangeProjectStatusRequest) => {

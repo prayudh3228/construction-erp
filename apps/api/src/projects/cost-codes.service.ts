@@ -12,12 +12,9 @@ import { ProjectAccessService } from '../access/project-access.service';
 import { AuditService, diffFields } from '../audit/audit.service';
 import { type Authenticated } from '../auth/auth.service';
 import { apiError } from '../common/api-error';
-import { type CostCode, Prisma } from '../generated/prisma/client';
+import { isKnown, type Tx, UUID } from '../common/db';
+import { type CostCode } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-
-type Tx = Prisma.TransactionClient;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * One lock for every cost-code change: the "no project code repeats a standard code" rule spans
@@ -31,10 +28,6 @@ function notFound() {
     COST_CODE_ERROR_CODES.notFound,
     'There is no such cost code.',
   );
-}
-
-function isKnown(e: unknown, code: string): boolean {
-  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === code;
 }
 
 function label(c: { code: string; name: string }): string {

@@ -90,6 +90,19 @@ export const AUDIT_EVENTS = {
   'costcode.updated': { action: 'edit', label: 'Changed a cost code' },
   'costcode.deleted': { action: 'delete', label: 'Deleted a cost code' },
   'costcode.exported': { action: 'export', label: 'Exported cost codes' },
+  // Party master (Phase 6)
+  'party.created': { action: 'create', label: 'Added a party' },
+  'party.updated': { action: 'edit', label: 'Changed a party' },
+  'party.deleted': { action: 'delete', label: 'Deleted a party' },
+  'party.merged': { action: 'delete', label: 'Merged a party into another' },
+  'party.imported': { action: 'create', label: 'Imported parties' },
+  'party.exported': { action: 'export', label: 'Exported the party list' },
+  'partygroup.created': { action: 'create', label: 'Added a party group' },
+  'partygroup.updated': { action: 'edit', label: 'Changed a party group' },
+  'partygroup.deleted': { action: 'delete', label: 'Deleted a party group' },
+  'partybank.created': { action: 'create', label: "Added a party's bank account" },
+  'partybank.updated': { action: 'edit', label: "Changed a party's bank account" },
+  'partybank.viewed': { action: 'view', label: 'Viewed a full bank account number' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },
 } as const satisfies Record<string, { action: AuditAction; label: string }>;

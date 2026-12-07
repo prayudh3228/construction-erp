@@ -14,6 +14,7 @@ import { type Authenticated } from '../auth/auth.service';
 import { CLOCK, type Clock } from '../auth/clock';
 import { requestContext } from '../common/request-context';
 import { type AuditEvent, Prisma } from '../generated/prisma/client';
+import { UUID } from '../common/db';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Who did it, when there is no signed-in session (a failed sign-in for a known account). */
@@ -178,7 +179,7 @@ export class AuditService {
   }
 
   async get(id: string): Promise<AuditEventView | null> {
-    if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+    if (!UUID.test(id)) return null;
     const row = await this.prisma.auditEvent.findUnique({ where: { id } });
     return row ? present(row) : null;
   }

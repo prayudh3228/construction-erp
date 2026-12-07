@@ -233,6 +233,25 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'POST /api/cost-codes': 'cost_codes:create',
   'PATCH /api/cost-codes/:id': 'cost_codes:edit',
   'DELETE /api/cost-codes/:id': 'cost_codes:delete',
+  'GET /api/projects/client-options': 'projects:edit',
+  'GET /api/parties': 'parties:view',
+  'GET /api/parties/export': 'parties:export',
+  'POST /api/parties/check': 'parties:view',
+  'POST /api/parties/import': 'parties:create',
+  'GET /api/parties/:id': 'parties:view',
+  'POST /api/parties': 'parties:create',
+  'PATCH /api/parties/:id': 'parties:edit',
+  'DELETE /api/parties/:id': 'parties:delete',
+  'POST /api/parties/:id/merge': 'parties:delete',
+  'GET /api/parties/:id/bank-accounts': 'vendor_bank_details:view',
+  'POST /api/parties/:id/bank-accounts': 'vendor_bank_details:create',
+  'PATCH /api/parties/:id/bank-accounts/:accountId': 'vendor_bank_details:edit',
+  'POST /api/parties/:id/bank-accounts/:accountId/reveal': 'vendor_bank_details:view',
+  'GET /api/party-groups': 'parties:view',
+  'POST /api/party-groups': 'parties:create',
+  'PATCH /api/party-groups/:id': 'parties:edit',
+  'DELETE /api/party-groups/:id': 'parties:delete',
+  'GET /api/tds-categories': 'parties:view',
 };
 
 describe('every real route', () => {
@@ -281,6 +300,7 @@ describe('every real route', () => {
       const path = route.path
         .replace(':id', ZERO_ID)
         .replace(':blockId', ZERO_ID)
+        .replace(':accountId', ZERO_ID)
         .replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;

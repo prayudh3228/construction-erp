@@ -16,19 +16,25 @@ import {
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
 
+/** Each use gets its own derived keys, so one can never weaken another. */
+const PURPOSES = {
+  totp: { enc: 'erp/totp-secret-encryption/v1', mac: 'erp/recovery-code-hmac/v1' },
+  bank: { enc: 'erp/bank-account-encryption/v1', mac: 'erp/bank-account-hmac/v1' },
+} as const;
+
 export class SecretBox {
   private readonly encKey: Buffer;
   private readonly macKey: Buffer;
 
-  constructor(base64Key: string) {
+  constructor(base64Key: string, purpose: keyof typeof PURPOSES = 'totp') {
     const master = Buffer.from(base64Key, 'base64');
     if (master.length !== 32) {
       throw new Error('AUTH_ENCRYPTION_KEY must be 32 bytes, base64-encoded');
     }
     const derive = (info: string) =>
       Buffer.from(hkdfSync('sha256', master, Buffer.alloc(0), info, 32));
-    this.encKey = derive('erp/totp-secret-encryption/v1');
-    this.macKey = derive('erp/recovery-code-hmac/v1');
+    this.encKey = derive(PURPOSES[purpose].enc);
+    this.macKey = derive(PURPOSES[purpose].mac);
   }
 
   encrypt(plain: string): string {
@@ -56,8 +62,8 @@ export class SecretBox {
   }
 
   /**
-   * Keyed hash for high-entropy one-time codes (recovery codes). A fast HMAC is right here: the
-   * codes are random (about 50 bits), and without the key the stored hashes cannot be tested.
+   * Keyed hash for high-entropy one-time codes (recovery codes), and for finding the same bank
+   * account number on two parties. Without the key the stored hashes cannot be tested.
    */
   hash(value: string): string {
     return createHmac('sha256', this.macKey).update(value).digest('hex');

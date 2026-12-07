@@ -126,6 +126,21 @@ describe('opening the app again', () => {
     expect(storage.values.size).toBe(0);
   });
 
+  it('without signal does not open a saved sign-in past its absolute end', async () => {
+    savedSignIn('zz.site');
+    const profile = JSON.parse(storage.values.get(STORAGE_KEYS.profile)!);
+    profile.session.absoluteExpiresAt = new Date(Date.now() - 60_000).toISOString();
+    storage.values.set(STORAGE_KEYS.profile, JSON.stringify(profile));
+    api.setOffline(true);
+    setNetwork({ isConnected: false });
+    await renderApp('/');
+    expect(
+      await screen.findByText('Your session has ended. Please sign in again.'),
+    ).toBeOnTheScreen();
+    expect(sessionStore.get()).toBeNull();
+    expect(storage.values.size).toBe(0);
+  });
+
   it('online but the server down at launch: keeps checking every minute and signs a leaver out', async () => {
     savedSignIn('zz.site');
     api.setOffline(true); // The server cannot be reached, though the phone has signal.

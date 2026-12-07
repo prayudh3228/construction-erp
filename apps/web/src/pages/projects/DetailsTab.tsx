@@ -1,5 +1,7 @@
 import { type ProjectDetail, stateName, updateProjectRequestSchema } from '@erp/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+import { useSession } from '@/app/auth';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toaster';
@@ -16,6 +18,26 @@ import {
   fieldsInputOf,
   valuesOfProject,
 } from './ProjectForm';
+
+/** The party master client as a link to its page (for people who may open the Party master). */
+export function ClientLink({
+  project,
+}: {
+  project: Pick<ProjectDetail, 'clientPartyId' | 'clientPartyName'>;
+}) {
+  const session = useSession();
+  if (!project.clientPartyId || !project.clientPartyName) return null;
+  if (!session?.can('parties', 'view')) return <>{project.clientPartyName}</>;
+  return (
+    <Link
+      to="/parties/$partyId"
+      params={{ partyId: project.clientPartyId }}
+      className="text-primary underline underline-offset-4 hover:no-underline"
+    >
+      {project.clientPartyName}
+    </Link>
+  );
+}
 
 function Item({
   label,
@@ -42,21 +64,28 @@ export function DetailsTab({
 }: {
   project: ProjectDetail;
   canEdit: boolean;
-  onReload: () => void;
+  onReload: () => Promise<{ data?: ProjectDetail }>;
   reloading: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   // Bumped only by the Reload button after a conflict, so a background refetch never wipes what
   // someone is typing (their save then gets the "changed since you opened it" answer instead).
   const [formVersion, setFormVersion] = useState(0);
+  // The copy the open form works on: the fresh one after Reload, else the one on screen.
+  const [formCopy, setFormCopy] = useState<ProjectDetail | null>(null);
   if (editing && canEdit) {
     return (
       <EditForm
         key={formVersion}
-        project={project}
-        onDone={() => setEditing(false)}
-        onReload={() => {
-          onReload();
+        project={formCopy ?? project}
+        onDone={() => {
+          setEditing(false);
+          setFormCopy(null);
+        }}
+        onReload={async () => {
+          // Reopen the form on the fresh copy itself, not on whatever the page shows by then.
+          const fresh = await onReload();
+          if (fresh.data) setFormCopy(fresh.data);
           setFormVersion((v) => v + 1);
         }}
         reloading={reloading}
@@ -72,7 +101,12 @@ export function DetailsTab({
         <Item label="Name">{project.name}</Item>
         <Item label="City">{project.city}</Item>
         <Item label="State">{project.stateCode ? (stateName(project.stateCode) ?? '') : ''}</Item>
-        <Item label="Client">{project.clientName}</Item>
+        <Item label="Client">
+          {project.clientPartyId ? <ClientLink project={project} /> : project.clientName}
+        </Item>
+        {project.clientPartyId && project.clientName && (
+          <Item label="Client name (free text)">{project.clientName}</Item>
+        )}
         <Item label="Site address">{project.siteAddress}</Item>
         <Item label="Estimated start">{showDate(project.estimatedStart)}</Item>
         <Item label="Estimated completion">{showDate(project.estimatedCompletion)}</Item>
@@ -103,6 +137,9 @@ function EditForm({
   reloading: boolean;
 }) {
   const queryClient = useQueryClient();
+  // The version the form was filled from: a background refetch must not make an old form
+  // look current (its save would then overwrite someone else's change).
+  const [openedAt] = useState(() => project.updatedAt);
   const [values, setValues] = useState<ProjectFormValues>(() => valuesOfProject(project));
   const [submitted, setSubmitted] = useState(false);
 
@@ -121,7 +158,7 @@ function EditForm({
   const parsed = updateProjectRequestSchema.safeParse({
     ...fieldsInputOf(values),
     ...(planned && values.type !== project.type ? { type: values.type } : {}),
-    expectedUpdatedAt: project.updatedAt,
+    expectedUpdatedAt: openedAt,
   });
   const errors = parsed.success ? {} : issueMap(parsed.error.issues);
   const stale = isStale(save.error);
@@ -137,6 +174,11 @@ function EditForm({
     <form noValidate onSubmit={submit} className="max-w-3xl space-y-4" aria-label="Edit project">
       <ProjectFields
         mode="edit"
+        currentClient={
+          project.clientPartyId && project.clientPartyName
+            ? { id: project.clientPartyId, name: project.clientPartyName }
+            : null
+        }
         values={values}
         errors={submitted ? errors : {}}
         typeLocked={!planned}

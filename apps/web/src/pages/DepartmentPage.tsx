@@ -182,6 +182,7 @@ function ProjectScopedView({ department }: { department: Department }) {
     return (
       <div className="space-y-6">
         {header}
+        <DepartmentLinks departmentId={department.id} />
         <CompanyWideSection department={department} />
       </div>
     );
@@ -262,7 +263,7 @@ function ProjectScopedView({ department }: { department: Department }) {
     <div className="space-y-6">
       {header}
       <SummaryCards projects={list} />
-      {department.id === 'planning' && <PlanningLinks />}
+      <DepartmentLinks departmentId={department.id} />
       <Card aria-labelledby="all-projects-heading">
         <CardHeader>
           <CardTitle id="all-projects-heading">All projects</CardTitle>
@@ -387,26 +388,49 @@ function ProjectsTable({
   );
 }
 
-function PlanningLinks() {
+interface DepartmentLink {
+  show: boolean | undefined;
+  id: string;
+  title: string;
+  text: string;
+  to: '/projects' | '/cost-codes' | '/parties';
+  button: string;
+}
+
+/** Cards that open a department's master screens, for the people who may see them. */
+function DepartmentLinks({ departmentId }: { departmentId: string }) {
   const session = useSession();
-  const links = [
-    {
-      show: session?.can('projects', 'view'),
-      id: 'project-master-heading',
-      title: 'Project master',
-      text: 'Create and maintain projects, their blocks, status and cost codes.',
-      to: '/projects' as const,
-      button: 'Open project master',
-    },
-    {
-      show: session?.can('cost_codes', 'view'),
-      id: 'cost-codes-heading',
-      title: 'Cost codes',
-      text: 'The company standard cost code list every project starts from.',
-      to: '/cost-codes' as const,
-      button: 'Open cost codes',
-    },
-  ].filter((l) => l.show);
+  const partyMaster: DepartmentLink = {
+    show: session?.can('parties', 'view'),
+    id: 'party-master-heading',
+    title: 'Party master',
+    text: 'Vendors, contractors, consultants and clients: details, groups and duplicates.',
+    to: '/parties',
+    button: 'Open party master',
+  };
+  const byDepartment: Record<string, DepartmentLink[]> = {
+    planning: [
+      {
+        show: session?.can('projects', 'view'),
+        id: 'project-master-heading',
+        title: 'Project master',
+        text: 'Create and maintain projects, their blocks, status and cost codes.',
+        to: '/projects',
+        button: 'Open project master',
+      },
+      {
+        show: session?.can('cost_codes', 'view'),
+        id: 'cost-codes-heading',
+        title: 'Cost codes',
+        text: 'The company standard cost code list every project starts from.',
+        to: '/cost-codes',
+        button: 'Open cost codes',
+      },
+    ],
+    finance: [partyMaster],
+    purchase: [partyMaster],
+  };
+  const links = (byDepartment[departmentId] ?? []).filter((l) => l.show);
   if (links.length === 0) return null;
   return (
     <div className="grid gap-4 md:grid-cols-2">

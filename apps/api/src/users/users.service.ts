@@ -276,6 +276,12 @@ export class UsersService {
     }
     try {
       const user = await this.prisma.$transaction(async (tx) => {
+        // Same lock order as deactivate (active Admins first, then the row), so two admin
+        // changes at once queue instead of deadlocking.
+        if (input.role !== undefined) {
+          await tx.$queryRaw`
+            SELECT id FROM users WHERE role_key = 'admin' AND status = 'ACTIVE' FOR UPDATE`;
+        }
         // Decide on the row as it is now (locked), not as it was read before the password check.
         await tx.$queryRaw`SELECT id FROM users WHERE id = ${target.id}::uuid FOR UPDATE`;
         const now = await tx.user.findUniqueOrThrow({ where: { id: target.id } });

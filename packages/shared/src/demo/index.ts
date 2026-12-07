@@ -5,3 +5,4 @@
 export * from './projects.js';
 export * from './user.js';
 export * from './accounts.js';
+export * from './parties.js';

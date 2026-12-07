@@ -185,8 +185,11 @@ model Project {
   /// GST state code (INDIAN_STATES), optional.
   stateCode           String?             @map("state_code")
   siteAddress         String?             @map("site_address")
-  /// Free text until the party master (Phase 6) links a client party.
+  /// Free text, for a client not in the party master.
   clientName          String?             @map("client_name")
+  /// The client from the party master (Phase 6).
+  clientPartyId       String?             @map("client_party_id") @db.Uuid
+  clientParty         Party?              @relation(fields: [clientPartyId], references: [id], onDelete: Restrict)
   description         String?
   estimatedStart      DateTime?           @map("estimated_start") @db.Date
   estimatedCompletion DateTime?           @map("estimated_completion") @db.Date
@@ -202,6 +205,7 @@ model Project {
   blocks              ProjectBlock[]
   costCodes           CostCode[]
 
+  @@index([clientPartyId])
   @@map("projects")
 }
 
@@ -433,4 +437,115 @@ model ApprovalLevel {
   @@id([versionId, position])
   @@index([roleKey])
   @@map("approval_levels")
+}
+
+/// Tally-style party groups (Phase 6). Two primary groups (Sundry Creditors, Sundry Debtors) are
+/// inserted by the migration with their nature; every other group sits under one of them.
+model PartyGroup {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  /// creditor or debtor on primary groups; NULL on subgroups (they take their primary's).
+  nature    String?
+  parentId  String?      @map("parent_id") @db.Uuid
+  parent    PartyGroup?  @relation("partyGroupTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  PartyGroup[] @relation("partyGroupTree")
+  system    Boolean      @default(false)
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+  parties   Party[]
+
+  @@index([parentId])
+  @@map("party_groups")
+}
+
+/// TDS categories parties are tagged with (a setting; Phase 19 adds dated rates and thresholds).
+model TdsCategory {
+  key         String   @id
+  name        String
+  description String?
+  active      Boolean  @default(true)
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  parties     Party[]
+
+  @@map("tds_categories")
+}
+
+/// The party master (Phase 6): one record per vendor, contractor, client or customer, with roles.
+model Party {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Tally ledger name: unique ignoring case (index in the migration).
+  tallyName        String             @map("tally_name")
+  /// Legal name as on the GST registration or PAN.
+  legalName        String             @map("legal_name")
+  /// partyMatchKey of both names, for "very similar name" checks.
+  matchKeys        String[]           @default([]) @map("match_keys")
+  groupId          String             @map("group_id") @db.Uuid
+  group            PartyGroup         @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  isCreditor       Boolean            @map("is_creditor")
+  isDebtor         Boolean            @map("is_debtor")
+  constitution     String
+  gstRegistration  String             @map("gst_registration")
+  gstin            String?
+  pan              String?
+  stateCode        String?            @map("state_code")
+  address          String?
+  city             String?
+  pinCode          String?            @map("pin_code")
+  contactPerson    String?            @map("contact_person")
+  phone            String?
+  /// Last ten digits of the phone, for duplicate checks.
+  phoneKey         String?            @map("phone_key")
+  email            String?
+  creditPeriodDays Int?               @map("credit_period_days")
+  tdsCategoryKey   String?            @map("tds_category_key")
+  tdsCategory      TdsCategory?       @relation(fields: [tdsCategoryKey], references: [key], onDelete: Restrict)
+  notes            String?
+  active           Boolean            @default(true)
+  inactiveReason   String?            @map("inactive_reason")
+  /// Set when this party was merged into another; it is then switched off for good.
+  mergedIntoId     String?            @map("merged_into_id") @db.Uuid
+  mergedInto       Party?             @relation("partyMerges", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedFrom       Party[]            @relation("partyMerges")
+  mergedAt         DateTime?          @map("merged_at") @db.Timestamptz(3)
+  createdById      String?            @map("created_by_id") @db.Uuid
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  bankAccounts     PartyBankAccount[]
+  clientProjects   Project[]
+
+  @@index([groupId])
+  @@index([pan])
+  @@index([phoneKey])
+  @@index([email])
+  @@index([mergedIntoId])
+  @@index([matchKeys], map: "parties_match_keys_idx", type: Gin)
+  @@map("parties")
+}
+
+/// A party's bank account (sensitive: the vendor_bank_details module). The number is encrypted;
+/// a keyed hash finds the same number on another party; only the last four digits are plain.
+model PartyBankAccount {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  partyId         String   @map("party_id") @db.Uuid
+  party           Party    @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  accountName     String   @map("account_name")
+  numberEncrypted String   @map("number_encrypted")
+  numberHash      String   @map("number_hash")
+  numberLast4     String   @map("number_last4")
+  numberLength    Int      @map("number_length")
+  ifsc            String
+  bankName        String   @map("bank_name")
+  branch          String?
+  primary         Boolean  @default(false)
+  active          Boolean  @default(true)
+  createdById     String?  @map("created_by_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([partyId, numberHash])
+  @@index([numberHash])
+  @@map("party_bank_accounts")
 }

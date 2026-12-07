@@ -5,8 +5,12 @@ import {
   type ProjectDetail,
   type ProjectType,
 } from '@erp/shared';
+import { useQuery } from '@tanstack/react-query';
+import { useSession } from '@/app/auth';
 import { FormField } from '@/components/ui/form-field';
 import { Input, NativeSelect } from '@/components/ui/input';
+import { OptionPicker } from '@/components/ui/option-picker';
+import { partiesClient, partyKeys } from '@/data/parties';
 import { Textarea } from './common';
 
 export interface ProjectFormValues {
@@ -16,6 +20,8 @@ export interface ProjectFormValues {
   city: string;
   stateCode: string;
   clientName: string;
+  /** The client chosen from the party master ('' for none). */
+  clientPartyId: string;
   siteAddress: string;
   estimatedStart: string;
   estimatedCompletion: string;
@@ -29,6 +35,7 @@ export const emptyProjectValues: ProjectFormValues = {
   city: '',
   stateCode: '',
   clientName: '',
+  clientPartyId: '',
   siteAddress: '',
   estimatedStart: '',
   estimatedCompletion: '',
@@ -42,6 +49,7 @@ export const valuesOfProject = (p: ProjectDetail): ProjectFormValues => ({
   city: p.city,
   stateCode: p.stateCode ?? '',
   clientName: p.clientName ?? '',
+  clientPartyId: p.clientPartyId ?? '',
   siteAddress: p.siteAddress ?? '',
   estimatedStart: p.estimatedStart ?? '',
   estimatedCompletion: p.estimatedCompletion ?? '',
@@ -56,6 +64,7 @@ export const fieldsInputOf = (v: ProjectFormValues) => ({
   city: v.city,
   stateCode: orNull(v.stateCode),
   clientName: v.clientName,
+  clientPartyId: orNull(v.clientPartyId),
   siteAddress: v.siteAddress,
   description: v.description,
   estimatedStart: orNull(v.estimatedStart),
@@ -69,6 +78,7 @@ export function ProjectFields({
   mode,
   typeLocked = false,
   disabled = false,
+  currentClient,
 }: {
   values: ProjectFormValues;
   onChange: (field: keyof ProjectFormValues, value: string) => void;
@@ -76,6 +86,8 @@ export function ProjectFields({
   mode: 'create' | 'edit';
   typeLocked?: boolean;
   disabled?: boolean;
+  /** The party already chosen, kept in the list even if it has since been switched off. */
+  currentClient?: { id: string; name: string } | null;
 }) {
   const bind = (f: keyof ProjectFormValues) => ({
     value: values[f],
@@ -131,7 +143,18 @@ export function ProjectFields({
           ))}
         </NativeSelect>
       </FormField>
-      <FormField label="Client" error={errors.clientName} className="sm:col-span-2">
+      <ClientPicker
+        value={values.clientPartyId}
+        onChange={(v) => onChange('clientPartyId', v ?? '')}
+        error={errors.clientPartyId}
+        disabled={disabled}
+        currentClient={currentClient ?? null}
+      />
+      <FormField
+        label="Client"
+        error={errors.clientName}
+        hint="Only for a client who is not in the party master yet."
+      >
         <Input {...bind('clientName')} />
       </FormField>
       <FormField label="Site address" error={errors.siteAddress} className="sm:col-span-2">
@@ -147,5 +170,67 @@ export function ProjectFields({
         <Textarea {...bind('description')} />
       </FormField>
     </div>
+  );
+}
+
+/** The client from the party master: active debtors, searchable. Needs projects:edit. */
+function ClientPicker({
+  value,
+  onChange,
+  error,
+  disabled,
+  currentClient,
+}: {
+  value: string;
+  onChange: (value: string | null) => void;
+  error: string | undefined;
+  disabled: boolean;
+  currentClient: { id: string; name: string } | null;
+}) {
+  const session = useSession();
+  const allowed = session?.can('projects', 'edit') ?? false;
+  const options = useQuery({
+    queryKey: partyKeys.clientOptions,
+    queryFn: () => partiesClient().clientOptions(),
+    enabled: allowed,
+  });
+  if (!allowed) return null;
+
+  const list = (options.data ?? []).map((o) => ({
+    value: o.id,
+    label: o.tallyName,
+    description: [o.legalName !== o.tallyName ? o.legalName : null, o.city, o.gstin]
+      .filter(Boolean)
+      .join(' · '),
+    keywords: [o.legalName, o.city, o.gstin],
+  }));
+  if (currentClient && !list.some((o) => o.value === currentClient.id)) {
+    list.unshift({
+      value: currentClient.id,
+      label: currentClient.name,
+      description: 'Switched off or not a debtor now',
+      keywords: [],
+    });
+  }
+  return (
+    <FormField
+      label="Client (party master)"
+      error={
+        error ?? (options.isError ? 'Could not load the parties. Try again later.' : undefined)
+      }
+      hint="Choose from the party master. Only active debtors are listed."
+    >
+      <OptionPicker
+        options={list}
+        value={value || null}
+        onChange={onChange}
+        loading={options.isPending}
+        disabled={disabled}
+        placeholder="Not chosen"
+        searchPlaceholder="Search by name, city or GSTIN…"
+        emptyText="No debtor party matches that search."
+        clearLabel="No party from the master"
+      />
+    </FormField>
   );
 }

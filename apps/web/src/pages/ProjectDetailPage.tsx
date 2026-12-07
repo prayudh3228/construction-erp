@@ -78,7 +78,7 @@ export function ProjectDetailPage() {
       </div>
     );
   }
-  if (query.isError) {
+  if (query.isError && !query.data) {
     const notFound =
       isApiError(query.error) &&
       (query.error.status === 404 || query.error.code === PROJECT_ERROR_CODES.notFound);
@@ -110,7 +110,7 @@ export function ProjectDetailPage() {
 
   const canDelete = session.can('projects', 'delete') && query.data.status === 'planned';
   const p = query.data;
-  const onReload = () => reload.mutate();
+  const onReload = () => reload.mutateAsync();
 
   return (
     <div className="space-y-6">
