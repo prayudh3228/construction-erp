@@ -12,3 +12,5 @@ This list grows as compliance phases are built (TDS, GST, payroll, labour law). 
 - TDS categories on parties are labels only; rates, thresholds, lower-deduction certificates and the 2025 Act's section numbers come in Phase 19 (verify with the company's CA).
 - On the phone, any failed refresh of the profile (including a server error, not only no signal) falls back to the saved offline copy until its absolute expiry. Phase 28 (sync engine) separates "offline" from "server refused".
 - Phone sign-out without signal wipes the phone at once, but the server session then ends only by its timeout (idle or absolute); there is no retry of the sign-out later. Phase 28 (sync engine) adds a retry queue.
+- Uploaded files are checked by type, size and first bytes only; there is no virus scan, and files are kept on the API server's disk (a named volume in Compose) without off-site backup. Object storage, scanning and backups are for Phase 34 (hardening). Downloads are not recorded in the audit log (A102).
+- A BOQ import reads the first sheet's values, not Excel formulas or merged-cell layouts beyond the header search; amounts are always quantity times rate.

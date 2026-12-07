@@ -4,29 +4,27 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 
 ## Status
 
-- **Current phase:** 6 (Party master, a milestone), built whole, pull request open for review. Phases 0 to 5 are merged.
-- **Next:** Phase 7 (Intake and documents). Do not start it without the owner's go. After merging Phase 6, tag `v0.1` (first milestone).
-- Rules: one phase at a time, built whole (no sub-phases), own branch, one PR, stop for approval. Lesser tasks (screens to a spec, docs, routine reviews) go to Sonnet sub-agents.
-- Open questions for the company: Q5 permission table (and Admin creating roles with sensitive grants), Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list (after verification; demo list stays), Q9 approval of new parties and a sample party list. Answered: Q1 (A1 to A7) and Q8 part 2 (only the Director starts, holds and completes projects), both 01-12-2026.
+- **Current phase:** 7 (Intake and documents), built whole, pull request open for review. Phases 0 to 6 are merged; `v0.1` released 07-12-2026 (tags are made by the owner on GitHub; cloud sessions cannot push tags).
+- **Next:** Phase 8, then 9 (the owner approved 7, 8 and 9 on 07-12-2026; each starts after the previous one merges, in its own thread).
+- Rules: one phase at a time, built whole (no sub-phases), own branch, one PR, stop for approval. Lesser tasks (screens to a spec, docs, routine reviews) go to Sonnet sub-agents. Keep this file short: one short section per finished phase.
+- Open questions for the company: Q5 permission table, Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list, Q9 approval of new parties and a sample party list, Q10 tender tracking, default folders, BOQ approval. Answered: Q1 (A1 to A7) and Q8 part 2 (only the Director changes project status).
 
-## What exists (Phases 0 to 6)
+## What exists (Phases 0 to 7)
 
 - **Repo (0):** pnpm + Turborepo; `apps/api` (NestJS 12, Prisma 7, Postgres 16), `apps/web` (React 19, Vite, Tailwind, TanStack Router/Query/Table), `apps/mobile` (Expo SDK 58), `packages/shared` (types, Zod schemas, money in paise, India dates), `packages/config`. Docker Compose (db, api, web via nginx), GitHub Actions CI (checks, integration, Compose + Playwright E2E, gitleaks).
 - **Design and shells (1a, 1b):** one token file with contrast tests; web shell with department sidebar, project switcher (`?project=` = all, `company` or a project id), DataTable and Empty/Error/Loading states; mobile tabs Today, Capture, Sync, More with offline banner. Demo mode is a build flag (on for dev, tests and Compose only).
 - **Sign-in (2a to 2d):** server-side sessions (web cookie, phone Bearer), scrypt, lockout, idle and absolute timeouts, forced password change, two-factor (TOTP, recovery codes) required by role, leaver deactivation ends sessions, user administration, phone sign-in with secure storage and offline reopen.
 - **Access (3):** 32 modules under 13 departments, six actions, 9 built-in roles (defaults in `packages/shared/src/access/default-roles.ts`, doc `docs/PERMISSIONS.md` generated), roles editor with guard rails, project assignment (`ProjectAccessService`: unassigned projects are 404), permission matrix test over every role, module, action and real route.
-- **Audit and settings (4):** append-only `audit_events` written in the same transaction as each change; company profile (GSTIN checks), branding, session timeouts, 17 numbering series (`NumberingService.next` inside the document's transaction), approval-limit rules engine (`ApprovalRulesService`, dated versions, demo limits).
-- **Project master and cost codes (5):** `/api/projects` (CRUD, `POST :id/status` needs approve, blocks, CSV export), `/api/cost-codes` (dotted, four levels, standard plus per-project, `usable` for booking). Codes fixed once created (triggers). Web: Project master, project page, Cost codes. Seed `0006`.
-- **Party master (6):** see below.
+- **Audit and settings (4):** append-only `audit_events` written in the same transaction as each change; company profile (GSTIN checks), branding, session timeouts, numbering series (`NumberingService.next` inside the document's transaction), approval-limit rules engine (`ApprovalRulesService`, dated versions, demo limits).
+- **Project master and cost codes (5):** `/api/projects` (CRUD, `POST :id/status` needs approve, blocks, CSV export), `/api/cost-codes` (dotted, four levels, standard plus per-project, `usable` for booking). Codes fixed once created (triggers). Seed `0006`.
+- **Party master (6):** `/api/parties` (CRUD, merge, duplicate check, import with dry run, export), party groups (Tally style), TDS categories (a setting), encrypted bank accounts with audited reveal. Seed `0007`. A86 to A96, Q9.
 
-### Phase 6: Party master (01-12-2026 to 06-12-2026)
+### Phase 7: Intake and documents (07-12-2026)
 
-- Shared (`packages/shared/src/parties`): schemas, field rules (`partyProblems`, `withGstinDefaults`), duplicate keys, group tree, import layout and cell parsers. Demo parties in `@erp/shared/demo`.
-- API (`apps/api/src/parties`): parties (CRUD, switch off, delete when unused, merge, duplicate check, import with dry run, CSV export), party groups, TDS categories (read), bank accounts (`vendor_bank_details`: encrypted, masked, audited reveal, number never changes), `GET /api/projects/client-options`. Migration: tables, CHECKs, unique indexes (Tally name, live GSTIN, one primary account), triggers (group never moves, merge final, bank number fixed), primary groups and a starting TDS list (verify with the CA). Seed `0007-demo-parties`.
-- Web: Party master list (filters, export, import, groups), party page (details, switch off, merge, bank accounts), import dialog (.xlsx/.csv, report, accept duplicates), project client picker. Links on the Accounts and finance and Purchase pages.
-- Assumptions A86 to A96; question Q9.
-- Milestone review (Sonnet, everything since Phase 0): no high-severity issue. Fixed: ids shaped like UUIDs gave 500 (audit, approval rules); project client vs merge race (share lock); merge now switches the duplicate's bank accounts off and audits each moved project; imported bank accounts audited under bank details; group locks while saving parties; user role-change lock order; similar-name keys kept initials; Excel numbers beyond 15 digits flagged; phone offline reopen refused past the session's absolute end.
-- Runs (06-12-2026): `pnpm test:clean` twice from an empty database, both passing (shared 394, API unit 39, web 361, mobile 74, integration 220). E2E 38/38 twice against a seeded local stack.
+- Shared `packages/shared/src/documents` (intake, documents, boq); API `apps/api/src/documents` (intakes, folders, documents with versions, BOQ, document settings); migration `20261207083440_intake_documents_boq` (tables, triggers, default folders for existing projects, the `intake` number series); seed `0008-demo-documents`. Web: Project intake list and page (from the Planning page), Documents and BOQ tabs on the project page, Admin settings Documents tab. Details in ARCHITECTURE.md, DATA_MODEL.md, the user guide `docs/guides/phase-07.md`.
+- Assumptions A97 to A106; question Q10. No change to default role permissions.
+- Fresh-eyes review (Sonnet): no high-severity issue; fixed upload body read before sign-in (now read in the controller), file stored before visibility checks, BOQ lock order (project then BOQ), line amounts beyond bigint, rate-less import wiping a priced draft, rates in line-edit answers, deleted-files list rights, intake paper locks, move-vs-delete folder race, filename encoding, delete trigger for converted intakes.
+- Runs (07-12-2026): `pnpm test:clean` from an empty database passing (see the PR for counts); E2E 44/44 twice against a seeded local stack, including `e2e/intake-documents.spec.ts`.
 
 ## Commands
 
@@ -63,12 +61,15 @@ Local E2E without Docker: build the API, run `node dist/main.js` with the Compos
 - Seeds add FAKE data only, run once each by name; to change demo data add a new seed. Seeding needs `DEMO_USER_PASSWORD` and `DEMO_TOTP_SECRET`; the API needs `AUTH_ENCRYPTION_KEY` (demo values in `.env.example`).
 - Nest needs runtime imports of injected classes (`consistent-type-imports` is off in the API). API tests use Vitest with `unplugin-swc`. The Prisma client is generated into `apps/api/src/generated` (git-ignored); `build`, `typecheck` and `dev` generate it.
 
+- Phase 7 for later phases: uploads are raw `application/octet-stream` read by `readUpload` in the controller (no body parser; nginx allows 101 MB on `/api/`). Storage dir `DOCUMENT_STORAGE_DIR` (Compose volume `document-files`). New projects made outside `ProjectsService` must call `createDefaultFolders(tx, projectId)`; project creation inside another transaction uses `ProjectsService.createWithin`. The approved BOQ is the one with `status = APPROVED`. BOQ import JSON limit is 3 MB.
+
 **API tests**
 
 - `createTestApp(overrides, { clock })` with `FakeClock`. Test users use a `zz.` username prefix and are deleted after each test; test projects use a `ZZ…` code prefix. `PASSWORD_HASH_COST` is 12 in tests.
 - `SessionPolicy` caches timeouts for 30 s; tests that change them call `ensureFresh(true)`.
 - Routes a half-signed-in session may use need `@AllowDuringMfa()`; routes a must-change-password user may use need `@AllowWhilePasswordChangeRequired()`.
 - `pnpm test:clean` only touches a database ending in `_test`.
+- Cleanup of tables with protective triggers (document versions, converted intakes, approved BOQs) runs inside a transaction with `SET LOCAL session_replication_role = replica` (see `documents.int.test.ts`); delete `document_folders` before projects.
 
 **Web**
 
@@ -88,6 +89,7 @@ Local E2E without Docker: build the API, run `node dist/main.js` with the Compos
 
 ## Decisions log (one line per phase; details in ASSUMPTIONS.md)
 
+- 07-12-2026 Phase 7: intake approved by the Director becomes a planned project once (A97, A98); folders with a default list as a setting (A99); versions append-only, soft delete (A101); BOQ rates are tender pricing, each look audited (A103); one draft, one approved BOQ per project (A104). Q10 asked.
 - 06-12-2026 Phase 6: Tally-style groups (A86); one party, two roles, two names (A87); hard and soft duplicates (A88); TDS categories a setting (A90); encrypted bank accounts, reveal audited (A91); merge is final (A92); import all or nothing (A94). Q8 part 2: only the Director changes project status (owner chose the narrow reading of "only the director can change anything").
 
 - 01-12-2026 Phase 5: data model A1 to A7 confirmed (Q1). Codes fixed once created (A79); status changes need approve (A80); dotted cost codes, four levels (A81); blocks optional (A82); delete only planned (A83). Notes for completed phases compressed into this file at the owner's request.
