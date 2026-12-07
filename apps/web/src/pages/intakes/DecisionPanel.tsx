@@ -53,7 +53,7 @@ export function DecisionPanel({
       </h2>
       <p className="text-sm">
         {decided
-          ? `${INTAKE_STATUS_LABELS[intake.status]} by ${intake.decidedByName ?? 'someone'} on ${showInstant(intake.decidedAt!)}.`
+          ? `${intake.status === 'converted' ? 'Approved' : INTAKE_STATUS_LABELS[intake.status]} by ${intake.decidedByName ?? 'someone'} on ${showInstant(intake.decidedAt!)}.`
           : 'No decision yet.'}
       </p>
       {intake.decisionNote && (
