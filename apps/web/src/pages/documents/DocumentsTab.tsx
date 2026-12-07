@@ -163,13 +163,15 @@ export function DocumentsTab({ projectId }: { projectId: string }) {
             </Button>
           )}
         </form>
-        <Button
-          variant={view === 'deleted' ? 'primary' : 'outline'}
-          aria-pressed={view === 'deleted'}
-          onClick={() => setView(view === 'deleted' ? 'files' : 'deleted')}
-        >
-          Deleted files
-        </Button>
+        {canDelete && (
+          <Button
+            variant={view === 'deleted' ? 'primary' : 'outline'}
+            aria-pressed={view === 'deleted'}
+            onClick={() => setView(view === 'deleted' ? 'files' : 'deleted')}
+          >
+            Deleted files
+          </Button>
+        )}
         {canCreate && (
           <Button
             onClick={() =>

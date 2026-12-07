@@ -65,6 +65,7 @@ import { RequirePermission } from '../auth/permissions';
 import { apiError, parseBody } from '../common/api-error';
 import { PartiesService } from '../parties/parties.service';
 import { BoqService } from './boq.service';
+import { readUpload } from './upload-body';
 import { DocumentSettingsService } from './document-settings.service';
 import { DocumentsService, type IncomingFile } from './documents.service';
 import { FoldersService } from './folders.service';
@@ -83,21 +84,10 @@ function sendCsv(res: Response, name: string, csv: string): void {
 }
 
 /** The raw upload body (application/octet-stream), or 400. */
-function fileOf(req: Request): IncomingFile {
-  if (!Buffer.isBuffer(req.body)) {
-    throw apiError(
-      HttpStatus.BAD_REQUEST,
-      'FILE_REFUSED',
-      'Send the file itself as the request body (Content-Type: application/octet-stream).',
-    );
-  }
-  return { data: req.body };
-}
-
 /** RFC 6266 file name: a plain ASCII fallback plus the UTF-8 name. */
 function contentDisposition(fileName: string): string {
   const ascii = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`;
 }
 
 /** Planning > project documents: folders and files (the `documents` module). */
@@ -168,12 +158,14 @@ export class DocumentsController {
     summary:
       'Upload a file: the bytes as application/octet-stream, where it goes as query parameters',
   })
-  upload(
+  async upload(
     @CurrentAuth() auth: Authenticated,
     @Query() query: unknown,
     @Req() req: Request,
   ): Promise<DocumentSummary> {
-    return this.documents.upload(auth, parseBody(uploadDocumentQuerySchema, query), fileOf(req));
+    const q = parseBody(uploadDocumentQuerySchema, query);
+    const max = await this.documents.maxFileBytes();
+    return this.documents.upload(auth, q, () => readUpload(req, max));
   }
 
   @Get('documents/:id')
@@ -205,18 +197,15 @@ export class DocumentsController {
   @Post('documents/:id/versions')
   @RequirePermission('documents', 'edit')
   @ApiOperation({ summary: 'Upload a new version (bytes as application/octet-stream)' })
-  addVersion(
+  async addVersion(
     @CurrentAuth() auth: Authenticated,
     @Param('id') id: string,
     @Query() query: unknown,
     @Req() req: Request,
   ): Promise<DocumentSummary> {
-    return this.documents.addVersion(
-      auth,
-      id,
-      parseBody(addVersionQuerySchema, query),
-      fileOf(req),
-    );
+    const q = parseBody(addVersionQuerySchema, query);
+    const max = await this.documents.maxFileBytes();
+    return this.documents.addVersion(auth, id, q, () => readUpload(req, max));
   }
 
   @Patch('documents/:id')

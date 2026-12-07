@@ -49,7 +49,9 @@ export const BOQ_UNIT_MAX = 20;
 export const BOQ_QUANTITY_DECIMALS = 3;
 const QUANTITY_MAX_UNITS = 999_999_999_999n; // 999,999,999.999 in thousandths
 /** A rate or a line amount is at most 10^15 paise (₹1 lakh crore). */
-const AMOUNT_MAX_PAISE = 10n ** 15n;
+/** Largest rate or line amount (₹1 lakh crore in paise); keeps every total inside bigint. */
+export const BOQ_AMOUNT_MAX_PAISE = 10n ** 15n;
+const AMOUNT_MAX_PAISE = BOQ_AMOUNT_MAX_PAISE;
 /** A line amount in the file may differ from quantity x rate by this much before a warning. */
 export const BOQ_AMOUNT_TOLERANCE_PAISE = 100n;
 

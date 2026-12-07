@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  BOQ_AMOUNT_MAX_PAISE,
   BOQ_ERROR_CODES,
   type BoqDetail,
   type BoqImportRequest,
@@ -130,7 +131,12 @@ export class BoqService {
     if (!UUID.test(id)) throw boqNotFound();
     const seen = await db.boq.findUnique({ where: { id }, select: { projectId: true } });
     if (!seen || !(await this.access.canSee(auth, seen.projectId))) throw boqNotFound();
-    if (lock) await (db as Tx).$queryRaw`SELECT id FROM boqs WHERE id = ${id}::uuid FOR UPDATE`;
+    if (lock) {
+      // Always the project row first, then the BOQ: the same order as import and revise.
+      await (db as Tx)
+        .$queryRaw`SELECT id FROM projects WHERE id = ${seen.projectId}::uuid FOR UPDATE`;
+      await (db as Tx).$queryRaw`SELECT id FROM boqs WHERE id = ${id}::uuid FOR UPDATE`;
+    }
     const row = await db.boq.findUnique({ where: { id } });
     if (!row) throw boqNotFound();
     return row;
@@ -256,6 +262,19 @@ export class BoqService {
         if (current.projectId !== req.projectId) throw boqNotFound();
         if (current.status !== 'DRAFT') throw locked(current.status);
         this.assertFresh(current, req.expectedUpdatedAt);
+        if (!allowRates) {
+          // Replacing the lines would silently drop rates this user may not even see.
+          const priced = await tx.boqItem.count({
+            where: { boqId: current.id, ratePaise: { not: null } },
+          });
+          if (priced > 0) {
+            throw apiError(
+              HttpStatus.FORBIDDEN,
+              BOQ_ERROR_CODES.importRefused,
+              'This draft has rates. Only someone who may import tender pricing can replace it.',
+            );
+          }
+        }
         await tx.boqItem.deleteMany({ where: { boqId: current.id } });
         boq = await tx.boq.update({
           where: { id: current.id },
@@ -453,14 +472,16 @@ export class BoqService {
     });
   }
 
-  /** One line of a draft. Answers the line and the BOQ's new updatedAt (send it with the next edit). */
+  /**
+   * One line of a draft. Answers the line (without rates: looking at rates goes through the
+   * audited GET) and the BOQ's new updatedAt (send it with the next edit).
+   */
   async updateItem(
     auth: Authenticated,
     id: string,
     itemId: string,
     req: UpdateBoqItemRequest,
   ): Promise<{ item: BoqItemView; boqUpdatedAt: string }> {
-    const mayView = hasGrant(auth.role.grants, 'tender_pricing', 'view');
     if (req.rate !== undefined && !hasGrant(auth.role.grants, 'tender_pricing', 'edit')) {
       throw ratesForbidden('Changing rates');
     }
@@ -518,14 +539,19 @@ export class BoqService {
         let rate = item.ratePaise as Paise | null;
         if (req.rate !== undefined) {
           rate = req.rate === null ? null : (BigInt(req.rate) as Paise);
-          if (rate !== null && rate > 10n ** 15n) problems.push('rate: The rate is too large.');
+          if (rate !== null && rate > BOQ_AMOUNT_MAX_PAISE)
+            problems.push('rate: The rate is too large.');
           data.ratePaise = rate;
           // Rates are tender pricing: the audit log notes that a rate changed, not its value.
           if (rate !== item.ratePaise)
             changes.push({ field: 'rate', from: '(hidden)', to: '(hidden)' });
         }
         if (req.quantity !== undefined || req.rate !== undefined) {
-          data.amountPaise = rate === null ? null : boqLineAmount(quantity, rate);
+          const amount = rate === null ? null : boqLineAmount(quantity, rate);
+          if (amount !== null && amount > BOQ_AMOUNT_MAX_PAISE) {
+            problems.push('quantity: Quantity times rate is too large for one line.');
+          }
+          data.amountPaise = amount;
         }
         if (req.costCodeId !== undefined) {
           let code: string | null = null;
@@ -553,7 +579,7 @@ export class BoqService {
         );
       }
       if (changes.length === 0) {
-        return { item: toItemView(item, mayView), boqUpdatedAt: row.updatedAt.toISOString() };
+        return { item: toItemView(item, false), boqUpdatedAt: row.updatedAt.toISOString() };
       }
       const saved = await tx.boqItem.update({
         where: { id: itemId },
@@ -576,7 +602,7 @@ export class BoqService {
         },
         tx,
       );
-      return { item: toItemView(saved, mayView), boqUpdatedAt: boq.updatedAt.toISOString() };
+      return { item: toItemView(saved, false), boqUpdatedAt: boq.updatedAt.toISOString() };
     });
   }
 
@@ -592,7 +618,6 @@ export class BoqService {
         );
       }
       this.assertFresh(row, expectedUpdatedAt);
-      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${row.projectId}::uuid FOR UPDATE`;
       const items = await tx.boqItem.count({ where: { boqId: id, kind: 'item' } });
       if (items === 0) {
         throw apiError(

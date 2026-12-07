@@ -3,6 +3,7 @@ import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type AddVersionQuery,
   ALLOWED_FILE_TYPES,
+  hasGrant,
   cleanFileName,
   DOCUMENT_ERROR_CODES,
   type DocumentDetail,
@@ -113,10 +114,22 @@ export class DocumentsService {
     return row;
   }
 
+  /**
+   * Locks the file for a change. An intake paper also holds its intake still (as uploads do),
+   * and once the intake is a project its papers are found only in the project's folders.
+   */
   private async lockDoc(tx: Tx, auth: Authenticated, id: string): Promise<Row> {
-    await this.visible(tx, auth, id);
+    const seen = await this.visible(tx, auth, id);
+    // The intake before the file: the same order as converting an intake, which moves papers.
+    if (seen.intakeId) {
+      const [intake] = await tx.$queryRaw<{ status: string }[]>`
+        SELECT status::text AS status FROM project_intakes WHERE id = ${seen.intakeId}::uuid FOR SHARE`;
+      if (!intake || intake.status === 'CONVERTED') throw documentNotFound();
+    }
     await tx.$queryRaw`SELECT id FROM documents WHERE id = ${id}::uuid FOR UPDATE`;
-    return this.visible(tx, auth, id);
+    const row = await this.visible(tx, auth, id);
+    if (row.intakeId !== seen.intakeId) throw documentNotFound();
+    return row;
   }
 
   private assertFresh(row: DocumentRow, expectedUpdatedAt: string): void {
@@ -247,11 +260,22 @@ export class DocumentsService {
     };
   }
 
+  /** The most an upload may be: the company setting, never above the server ceiling. */
+  maxFileBytes(): Promise<number> {
+    return this.settings.maxFileBytes();
+  }
+
+  /**
+   * `receive` reads the bytes; it is called only once the target is known to exist and be
+   * visible, so nothing is read or stored for a request that would be refused anyway.
+   */
   async upload(
     auth: Authenticated,
     q: UploadDocumentQuery,
-    file: IncomingFile,
+    receive: () => Promise<IncomingFile>,
   ): Promise<DocumentSummary> {
+    await this.prisma.$transaction((tx) => this.target(tx, auth, q));
+    const file = await receive();
     const info = await this.inspect(q.fileName, file);
     return this.withStoredFile(file, async (key) => {
       try {
@@ -321,8 +345,15 @@ export class DocumentsService {
     auth: Authenticated,
     id: string,
     q: AddVersionQuery,
-    file: IncomingFile,
+    receive: () => Promise<IncomingFile>,
   ): Promise<DocumentSummary> {
+    // Cheap checks first (visible, not deleted, not stale); repeated under the lock below.
+    await this.prisma.$transaction(async (tx) => {
+      const row = await this.visible(tx, auth, id);
+      this.assertLive(row);
+      this.assertFresh(row, q.expectedUpdatedAt);
+    });
+    const file = await receive();
     const info = await this.inspect(q.fileName, file);
     return this.withStoredFile(file, (key) =>
       this.prisma.$transaction(async (tx) => {
@@ -377,6 +408,13 @@ export class DocumentsService {
   }
 
   async list(auth: Authenticated, q: DocumentQuery): Promise<DocumentSummary[]> {
+    if (q.deleted === 'true' && !hasGrant(auth.role.grants, 'documents', 'delete')) {
+      throw apiError(
+        HttpStatus.FORBIDDEN,
+        'FORBIDDEN',
+        'Only someone who may delete files can see deleted files.',
+      );
+    }
     const where: Prisma.DocumentWhereInput = {
       deletedAt: q.deleted === 'true' ? { not: null } : null,
     };
@@ -462,6 +500,8 @@ export class DocumentsService {
             'Intake papers move into the project’s folders when the intake becomes a project.',
           );
         }
+        // Holds the folder tree still, so the folder cannot be deleted while the file moves in.
+        await tx.$queryRaw`SELECT id FROM projects WHERE id = ${row.projectId}::uuid FOR SHARE`;
         const folder = await this.folders.folderOf(tx, auth, req.folderId);
         if (folder.projectId !== row.projectId) throw folderNotFound();
         const from = row.folderId

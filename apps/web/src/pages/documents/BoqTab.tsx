@@ -168,7 +168,7 @@ export function BoqTab({ projectId }: { projectId: string }) {
             Export CSV
           </Button>
         )}
-        {selected && price('export') && (
+        {selected && doc('export') && price('export') && (
           <Button variant="outline" loading={busy} onClick={() => void exportCsv(true)}>
             <Download aria-hidden />
             Export with rates

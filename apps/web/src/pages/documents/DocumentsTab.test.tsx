@@ -265,11 +265,11 @@ describe('Project page: Documents tab', () => {
       'Rename or move site-plan',
       'Rename folder Drawings',
       'Delete folder Drawings',
+      // Deleted files are for those who may delete (the API refuses the list otherwise).
+      'Deleted files',
     ]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
-    await user.click(screen.getByRole('button', { name: 'Deleted files' }));
-    expect(await screen.findByText('No deleted files')).toBeInTheDocument();
   });
 
   it('has no accessibility violations', async () => {

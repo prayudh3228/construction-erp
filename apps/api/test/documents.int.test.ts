@@ -495,6 +495,7 @@ describe('project documents', () => {
       .upload(`/documents?projectId=${p.id}&folderId=${p.folder('Drawings')}&fileName=b.pdf`, PDF)
       .expect(403);
     await as(site).delete(`/documents/${up.body.id}`).expect(403);
+    await as(site).get(`/documents?projectId=${p.id}&deleted=true`).expect(403);
     // Without a session the upload body is never read.
     await http()
       .post(`/api/documents?projectId=${p.id}&folderId=${p.folder('Drawings')}&fileName=b.pdf`)
@@ -679,7 +680,11 @@ describe('BOQ', () => {
         expectedUpdatedAt: priced.body.updatedAt,
       })
       .expect(200);
-    expect(edit.body.item).toMatchObject({ quantity: '100.000', amount: '1450000' });
+    // The answer leaves rates out (seeing them goes through the audited GET).
+    expect(edit.body.item).toMatchObject({ quantity: '100.000', rate: null, amount: null });
+    expect((await prisma.boqItem.findUniqueOrThrow({ where: { id: item.id } })).amountPaise).toBe(
+      1450000n,
+    );
     // Stale edit refused.
     await as(planning)
       .patch(`/boqs/${boqId}/items/${item.id}`, {
@@ -687,6 +692,14 @@ describe('BOQ', () => {
         expectedUpdatedAt: priced.body.updatedAt,
       })
       .expect(409);
+    // Quantity times rate must fit one line's amount.
+    await as(planning)
+      .patch(`/boqs/${boqId}/items/${item.id}`, {
+        rate: '1000000000000000',
+        quantity: '2',
+        expectedUpdatedAt: edit.body.boqUpdatedAt,
+      })
+      .expect(400);
     // Headings take no quantity.
     await as(planning)
       .patch(`/boqs/${boqId}/items/${priced.body.items[0].id}`, {
@@ -799,6 +812,16 @@ describe('BOQ', () => {
       })
       .expect(201);
     expect(replaced.body.boq).toMatchObject({ id: boqId, revision: 0, itemCount: 2 });
+    // Someone without tender pricing may not wipe the rates of a priced draft.
+    await as(docsOnly)
+      .post('/boqs/import', {
+        projectId: p.id,
+        boqId,
+        rows: noRates,
+        dryRun: false,
+        expectedUpdatedAt: replaced.body.boq.updatedAt,
+      })
+      .expect(403);
 
     // Another user's unassigned project is invisible.
     const other = await makeUser('planning');

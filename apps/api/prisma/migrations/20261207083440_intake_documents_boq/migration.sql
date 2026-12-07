@@ -237,6 +237,18 @@ CREATE TRIGGER "project_intakes_converted_is_final"
   BEFORE UPDATE ON "project_intakes"
   FOR EACH ROW EXECUTE FUNCTION "project_intakes_converted_is_final"();
 
+CREATE FUNCTION "project_intakes_converted_not_deleted"() RETURNS trigger AS $$
+BEGIN
+  IF OLD."status" = 'CONVERTED' THEN
+    RAISE EXCEPTION 'A converted intake cannot be deleted' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER "project_intakes_converted_not_deleted"
+  BEFORE DELETE ON "project_intakes"
+  FOR EACH ROW EXECUTE FUNCTION "project_intakes_converted_not_deleted"();
+
 -- Folders: unique names among siblings ignoring case; parent in the same project.
 CREATE UNIQUE INDEX "document_folders_sibling_name_key" ON "document_folders"
   ("project_id", COALESCE("parent_id", '00000000-0000-0000-0000-000000000000'::uuid), lower("name"));
