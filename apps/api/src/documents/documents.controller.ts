@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   HttpCode,
-  HttpStatus,
   Param,
   Patch,
   Post,
@@ -62,12 +61,12 @@ import { type Request, type Response } from 'express';
 import { type Authenticated } from '../auth/auth.service';
 import { CurrentAuth } from '../auth/decorators';
 import { RequirePermission } from '../auth/permissions';
-import { apiError, parseBody } from '../common/api-error';
+import { parseBody } from '../common/api-error';
 import { PartiesService } from '../parties/parties.service';
 import { BoqService } from './boq.service';
 import { readUpload } from './upload-body';
 import { DocumentSettingsService } from './document-settings.service';
-import { DocumentsService, type IncomingFile } from './documents.service';
+import { DocumentsService } from './documents.service';
 import { FoldersService } from './folders.service';
 import { IntakesService } from './intakes.service';
 

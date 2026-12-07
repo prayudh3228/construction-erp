@@ -24,7 +24,7 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 - Shared `packages/shared/src/documents` (intake, documents, boq); API `apps/api/src/documents` (intakes, folders, documents with versions, BOQ, document settings); migration `20261207083440_intake_documents_boq` (tables, triggers, default folders for existing projects, the `intake` number series); seed `0008-demo-documents`. Web: Project intake list and page (from the Planning page), Documents and BOQ tabs on the project page, Admin settings Documents tab. Details in ARCHITECTURE.md, DATA_MODEL.md, the user guide `docs/guides/phase-07.md`.
 - Assumptions A97 to A106; question Q10. No change to default role permissions.
 - Fresh-eyes review (Sonnet): no high-severity issue; fixed upload body read before sign-in (now read in the controller), file stored before visibility checks, BOQ lock order (project then BOQ), line amounts beyond bigint, rate-less import wiping a priced draft, rates in line-edit answers, deleted-files list rights, intake paper locks, move-vs-delete folder race, filename encoding, delete trigger for converted intakes.
-- Runs (07-12-2026): `pnpm test:clean` from an empty database passing (see the PR for counts); E2E 44/44 twice against a seeded local stack, including `e2e/intake-documents.spec.ts`.
+- Runs (07-12-2026): `pnpm test:clean` from an empty database twice, passing (shared 415, API unit 39, web 437, mobile 74, integration 229); E2E 44/44 twice against a seeded local stack, including `e2e/intake-documents.spec.ts`.
 
 ## Commands
 
