@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type Paise, ZERO } from '../money/money.js';
-import { describeCostCodes } from '../projects/cost-codes.js';
+import { COST_CODE_MAX_LEVELS, describeCostCodes } from '../projects/cost-codes.js';
 import { estimateSummarySchema } from './estimates.js';
 
 /**
@@ -53,7 +53,7 @@ export function budgetTree(
     for (const [id, amount] of source) {
       let cur = byId.get(id);
       let guard = 0;
-      while (cur && guard++ < 10) {
+      while (cur && guard++ <= COST_CODE_MAX_LEVELS) {
         into.set(cur.id, ((into.get(cur.id) ?? ZERO) + amount) as Paise);
         shown.add(cur.id);
         cur = cur.parentId ? byId.get(cur.parentId) : undefined;

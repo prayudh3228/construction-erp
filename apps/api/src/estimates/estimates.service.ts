@@ -174,8 +174,8 @@ export class EstimatesService {
     if (!seen || !(await this.access.canSee(auth, seen.projectId))) throw estimateNotFound();
     if (lock) {
       await (db as Tx)
-        .$queryRaw`SELECT id FROM projects WHERE id = ${seen.projectId}::uuid FOR UPDATE`;
-      await (db as Tx).$queryRaw`SELECT id FROM estimates WHERE id = ${id}::uuid FOR UPDATE`;
+        .$queryRaw`SELECT id FROM projects WHERE id = ${seen.projectId}::uuid FOR NO KEY UPDATE`;
+      await (db as Tx).$queryRaw`SELECT id FROM estimates WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
     }
     const row = await db.estimate.findUnique({ where: { id } });
     if (!row) throw estimateNotFound();
@@ -365,6 +365,11 @@ export class EstimatesService {
       })),
       nextRoleNames: state && state.status === 'pending' ? state.roleKeys.map(name) : [],
       mayApprove: refusal === null,
+      mayReturn:
+        hasGrant(auth.role.grants, 'estimates', 'approve') &&
+        state !== null &&
+        state.status === 'pending' &&
+        state.roleKeys.includes(auth.role.key),
       refusal,
     };
   }
@@ -392,7 +397,7 @@ export class EstimatesService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
-          await tx.$queryRaw`SELECT id FROM projects WHERE id = ${req.projectId}::uuid FOR UPDATE`;
+          await tx.$queryRaw`SELECT id FROM projects WHERE id = ${req.projectId}::uuid FOR NO KEY UPDATE`;
           const project = await tx.project.findUniqueOrThrow({ where: { id: req.projectId } });
           if (project.status === 'COMPLETED') {
             throw apiError(
@@ -941,6 +946,14 @@ export class EstimatesService {
   private async approvalContext(tx: Tx, row: Estimate) {
     const date = isoOf(row.estimateDate!);
     const found = await this.approvals.policyOn(ESTIMATE_SUBJECT, date, tx);
+    if (found.id !== row.approvalPolicyId) {
+      // The limits for that date were replaced after submission: the route would change midway.
+      throw apiError(
+        HttpStatus.CONFLICT,
+        ESTIMATE_ERROR_CODES.approveRefused,
+        'The approval limits for estimates changed after this was submitted. Withdraw it and submit it again.',
+      );
+    }
     const given = await this.givenIn(tx, row);
     const ctx = {
       makerUserId: row.submittedById ?? '',
@@ -969,6 +982,14 @@ export class EstimatesService {
           );
         }
         this.assertFresh(row, expectedUpdatedAt);
+        const project = await tx.project.findUniqueOrThrow({ where: { id: row.projectId } });
+        if (project.status === 'COMPLETED') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ESTIMATE_ERROR_CODES.approveRefused,
+            'This project is completed, so its budget can no longer change.',
+          );
+        }
         const { date, found, given, ctx, amount } = await this.approvalContext(tx, row);
         // The rules engine: module permission, the dated limits, one approval per person,
         // and not on a document the approver raised.
@@ -1018,6 +1039,21 @@ export class EstimatesService {
           return this.summary(tx, saved);
         }
 
+        // Cost codes may have been switched off since submission: the baseline books only usable ones.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${COST_CODE_LOCK})`;
+        const lines = await tx.estimateLine.findMany({
+          where: { estimateId: id },
+          orderBy: { position: 'asc' },
+        });
+        const problems = this.problemsOf(lines, await this.codesOf(tx, row.projectId));
+        if (problems.length) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            ESTIMATE_ERROR_CODES.approveRefused,
+            'Some lines no longer pass the checks (a cost code may have been switched off). Return it to draft to fix them.',
+            problems,
+          );
+        }
         const current = await tx.estimate.findFirst({
           where: { projectId: row.projectId, status: 'APPROVED' },
         });

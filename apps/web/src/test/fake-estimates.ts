@@ -357,6 +357,7 @@ export class FakeEstimates implements EstimatesClient {
             given: row.given.map((g) => ({ ...g })),
             nextRoleNames: s.status === 'submitted' ? ['Director'] : [],
             mayApprove,
+            mayReturn: mayApprove,
             refusal:
               s.status === 'submitted' && !mayApprove
                 ? 'Only a Director may approve this estimate.'

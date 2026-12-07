@@ -265,6 +265,8 @@ export const estimateApprovalViewSchema = z.object({
   nextRoleNames: z.array(z.string()),
   /** Whether the person asking may give the next approval now, and if not, why. */
   mayApprove: z.boolean(),
+  /** Whether they may send it back to draft (an approver at the current step). */
+  mayReturn: z.boolean(),
   refusal: z.string().nullable(),
 });
 export type EstimateApprovalView = z.infer<typeof estimateApprovalViewSchema>;

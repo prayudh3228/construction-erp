@@ -72,8 +72,8 @@ test.describe.serial('estimates and budget against the real API', () => {
     await line.getByLabel(/^Rate/).fill('5450');
     await line.getByRole('button', { name: 'Add line' }).click();
     // 12.5 x ₹5,450.00 = ₹68,125.00
-    const lines = planning.getByRole('table', { name: 'Estimate lines' });
-    await expect(lines.getByText('₹68,125.00')).toBeVisible(SLOW);
+    const lines = planning.getByRole('region', { name: 'Estimate lines' });
+    await expect(lines.getByText('₹68,125.00').first()).toBeVisible(SLOW);
     await shot(planning, 'phase-08-estimate-draft', true);
     await expectNoA11yViolations(planning);
 
@@ -91,8 +91,8 @@ test.describe.serial('estimates and budget against the real API', () => {
     await expect(director.getByText('Current budget').first()).toBeVisible(SLOW);
 
     await director.goto(`${projectUrl}?tab=budget`);
-    const budget = director.getByRole('table', { name: 'Budget by cost code' });
-    await expect(budget.getByText('03.01')).toBeVisible(SLOW);
+    const budget = director.getByRole('region', { name: 'Budget by cost code' });
+    await expect(budget.getByText('03.01', { exact: true })).toBeVisible(SLOW);
     await expect(budget.getByText('₹68,125.00').first()).toBeVisible();
     await shot(director, 'phase-08-budget', true);
     await expectNoA11yViolations(director);

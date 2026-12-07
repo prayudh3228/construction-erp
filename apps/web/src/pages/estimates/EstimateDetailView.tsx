@@ -74,7 +74,8 @@ export function EstimateDetailView({
   const draft = e.status === 'draft';
   const submitted = e.status === 'submitted';
   const editable = draft && can('edit');
-  const mayApprove = submitted && (e.approval?.mayApprove === true || can('approve'));
+  const mayApprove = submitted && e.approval?.mayApprove === true;
+  const mayReturn = submitted && e.approval?.mayReturn === true;
   const close = () => setDialog(null);
 
   /** Run a one-click action, keeping its error (a stale copy or a refused submit) on screen. */
@@ -159,7 +160,7 @@ export function EstimateDetailView({
             Approve {label}
           </Button>
         )}
-        {mayApprove && (
+        {mayReturn && (
           <Button variant="outline" onClick={() => setDialog({ kind: 'return' })}>
             <Undo aria-hidden />
             Return to draft

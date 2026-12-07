@@ -123,6 +123,13 @@ BEGIN
   IF OLD."status" = 'DRAFT' AND NEW."status" NOT IN ('DRAFT', 'SUBMITTED') THEN
     RAISE EXCEPTION 'A draft estimate must be submitted first' USING ERRCODE = 'check_violation';
   END IF;
+  IF OLD."status" = 'SUBMITTED' AND NEW."status" NOT IN ('SUBMITTED', 'DRAFT', 'APPROVED') THEN
+    RAISE EXCEPTION 'A submitted estimate must be approved first' USING ERRCODE = 'check_violation';
+  END IF;
+  IF OLD."status" = 'SUBMITTED' AND NEW."status" = 'APPROVED' AND NOT EXISTS (
+       SELECT 1 FROM "estimate_approvals" a WHERE a."estimate_id" = OLD."id" AND a."round" = OLD."round") THEN
+    RAISE EXCEPTION 'An estimate is approved only through its approvals' USING ERRCODE = 'check_violation';
+  END IF;
   IF OLD."status" = 'APPROVED' AND NEW."status" <> 'SUPERSEDED' THEN
     RAISE EXCEPTION 'An approved estimate cannot change' USING ERRCODE = 'check_violation';
   END IF;

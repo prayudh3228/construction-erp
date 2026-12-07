@@ -523,6 +523,18 @@ describe('approval and the budget baseline', () => {
     await as(director)
       .post(`/estimates/${draft.id}/return`, { expectedUpdatedAt: sub.updatedAt, reason: ' ' })
       .expect(400);
+    expect((await detail(director, draft.id)).approval).toMatchObject({
+      mayApprove: true,
+      mayReturn: true,
+    });
+    expect((await detail(planning, draft.id)).approval).toMatchObject({
+      mayApprove: false,
+      mayReturn: false,
+    });
+    // A stale read is refused for approvals too.
+    await as(director)
+      .post(`/estimates/${draft.id}/approve`, { expectedUpdatedAt: draft.updatedAt })
+      .expect(409);
     const back = (
       await as(director)
         .post(`/estimates/${draft.id}/return`, {
@@ -685,7 +697,31 @@ describe('access, completed projects and export', () => {
     expect(budgetCsv.text).toContain('02.01');
     expect((await lastAudit('budget.exported'))?.projectId).toBe(p.id);
 
+    // Another project's version cannot be copied or compared, even when both are visible.
+    const q = await newProject(planning);
+    await as(planning)
+      .post('/estimates', { projectId: q.id, source: 'estimate', sourceEstimateId: v1.id })
+      .expect(404);
+    await as(planning).get(`/budgets?projectId=${q.id}&compareTo=${v1.id}`).expect(404);
+
+    // A version submitted before completion cannot become the baseline afterwards.
+    const c = await codes('02.01');
+    const v2 = (
+      await as(planning)
+        .post('/estimates', { projectId: p.id, source: 'estimate', sourceEstimateId: v1.id })
+        .expect(201)
+    ).body as Summary;
+    const s2 = (
+      await as(planning)
+        .post(`/estimates/${v2.id}/submit`, { expectedUpdatedAt: v2.updatedAt })
+        .expect(201)
+    ).body as Summary;
+    expect(c['02.01']).toBeDefined();
     await prisma.project.update({ where: { id: p.id }, data: { status: 'COMPLETED' } });
+    await as(director)
+      .post(`/estimates/${v2.id}/approve`, { expectedUpdatedAt: s2.updatedAt })
+      .expect(409)
+      .expect((r) => expect(r.body.message).toMatch(/completed/));
     await as(planning)
       .post('/estimates', { projectId: p.id, source: 'blank' })
       .expect(409)

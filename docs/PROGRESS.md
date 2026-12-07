@@ -4,12 +4,12 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 
 ## Status
 
-- **Current phase:** 7 (Intake and documents), built whole, pull request open for review. Phases 0 to 6 are merged; `v0.1` released 07-12-2026 (tags are made by the owner on GitHub; cloud sessions cannot push tags).
-- **Next:** Phase 8, then 9 (the owner approved 7, 8 and 9 on 07-12-2026; each starts after the previous one merges, in its own thread).
+- **Current phase:** 8 (Estimates and budget), built whole, pull request open for review. Phases 0 to 7 are merged; `v0.1` released 07-12-2026 (tags are made by the owner on GitHub; cloud sessions cannot push tags).
+- **Next:** Phase 9 after Phase 8 merges, in its own thread (the owner approved 7, 8 and 9 on 07-12-2026).
 - Rules: one phase at a time, built whole (no sub-phases), own branch, one PR, stop for approval. Lesser tasks (screens to a spec, docs, routine reviews) go to Sonnet sub-agents. Keep this file short: one short section per finished phase.
-- Open questions for the company: Q5 permission table, Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list, Q9 approval of new parties and a sample party list, Q10 tender tracking, default folders, BOQ approval. Answered: Q1 (A1 to A7) and Q8 part 2 (only the Director changes project status).
+- Open questions for the company: Q5 permission table, Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list, Q9 approval of new parties and a sample party list, Q10 default folders and BOQ approval. Answered: Q1 (A1 to A7), Q8 part 2 (only the Director changes project status), Q10 part 1 (no tender tracking needed, 07-12-2026).
 
-## What exists (Phases 0 to 7)
+## What exists (Phases 0 to 8)
 
 - **Repo (0):** pnpm + Turborepo; `apps/api` (NestJS 12, Prisma 7, Postgres 16), `apps/web` (React 19, Vite, Tailwind, TanStack Router/Query/Table), `apps/mobile` (Expo SDK 58), `packages/shared` (types, Zod schemas, money in paise, India dates), `packages/config`. Docker Compose (db, api, web via nginx), GitHub Actions CI (checks, integration, Compose + Playwright E2E, gitleaks).
 - **Design and shells (1a, 1b):** one token file with contrast tests; web shell with department sidebar, project switcher (`?project=` = all, `company` or a project id), DataTable and Empty/Error/Loading states; mobile tabs Today, Capture, Sync, More with offline banner. Demo mode is a build flag (on for dev, tests and Compose only).
@@ -19,12 +19,14 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 - **Project master and cost codes (5):** `/api/projects` (CRUD, `POST :id/status` needs approve, blocks, CSV export), `/api/cost-codes` (dotted, four levels, standard plus per-project, `usable` for booking). Codes fixed once created (triggers). Seed `0006`.
 - **Party master (6):** `/api/parties` (CRUD, merge, duplicate check, import with dry run, export), party groups (Tally style), TDS categories (a setting), encrypted bank accounts with audited reveal. Seed `0007`. A86 to A96, Q9.
 
-### Phase 7: Intake and documents (07-12-2026)
+- **Intake and documents (7):** `/api/intakes` (decide, make a project once), project folders and files with append-only versions (`/api/document-folders`, `/api/documents`, raw octet-stream uploads), BOQ revisions with Excel import and rates as audited tender pricing (`/api/boqs`). Seed `0008`. A97 to A106.
 
-- Shared `packages/shared/src/documents` (intake, documents, boq); API `apps/api/src/documents` (intakes, folders, documents with versions, BOQ, document settings); migration `20261207083440_intake_documents_boq` (tables, triggers, default folders for existing projects, the `intake` number series); seed `0008-demo-documents`. Web: Project intake list and page (from the Planning page), Documents and BOQ tabs on the project page, Admin settings Documents tab. Details in ARCHITECTURE.md, DATA_MODEL.md, the user guide `docs/guides/phase-07.md`.
-- Assumptions A97 to A106; question Q10. No change to default role permissions.
-- Fresh-eyes review (Sonnet): no high-severity issue; fixed upload body read before sign-in (now read in the controller), file stored before visibility checks, BOQ lock order (project then BOQ), line amounts beyond bigint, rate-less import wiping a priced draft, rates in line-edit answers, deleted-files list rights, intake paper locks, move-vs-delete folder race, filename encoding, delete trigger for converted intakes.
-- Runs (07-12-2026): `pnpm test:clean` from an empty database twice, passing (shared 415, API unit 39, web 437, mobile 74, integration 229); E2E 44/44 twice against a seeded local stack, including `e2e/intake-documents.spec.ts`.
+### Phase 8: Estimates and budget (07-12-2026)
+
+- Shared `packages/shared/src/estimates` (estimate rules, `budgetTree`); API `apps/api/src/estimates` (`/api/estimates`, `/api/budgets`); migration `20261207094719_estimates_budget` (tables `estimates`, `estimate_lines`, `estimate_approvals`, triggers, partial unique indexes); seed `0009-demo-estimates` (PRJ-001: V1 approved, V2 waiting). Web: Estimates and Budget tabs on the project page (`?tab=estimates|budget`, a new tab URL for every tab), `/budgets` all-projects page from the Planning page. Details in ARCHITECTURE.md, DATA_MODEL.md, the user guide `docs/guides/phase-08.md`.
+- Assumptions A107 to A111. No change to default role permissions. The approved estimate is the budget baseline (no separate budget table).
+- Fresh-eyes review (Sonnet): no high-severity issue; fixed a possible deadlock with cost-code inserts (row locks now `FOR NO KEY UPDATE`), Approve/Return buttons now follow server-side `mayApprove`/`mayReturn`, approval refused on completed projects, approval must find the policy version stored at submit, cost codes rechecked at final approval, trigger closes submitted -> superseded and requires an approval row. The same deadlock pattern exists in the Phase 7 BOQ service (`FOR UPDATE` on projects); left as is, noted here.
+- Runs (07-12-2026): `pnpm test:clean` from an empty database passing (shared 430, API unit 39, web 470, mobile 74, integration 235); changed areas run again (shared 15, web 32, integration 20); E2E 46/46 twice against a seeded local stack, including `e2e/estimates-budget.spec.ts`.
 
 ## Commands
 
@@ -61,6 +63,7 @@ Local E2E without Docker: build the API, run `node dist/main.js` with the Compos
 - Seeds add FAKE data only, run once each by name; to change demo data add a new seed. Seeding needs `DEMO_USER_PASSWORD` and `DEMO_TOTP_SECRET`; the API needs `AUTH_ENCRYPTION_KEY` (demo values in `.env.example`).
 - Nest needs runtime imports of injected classes (`consistent-type-imports` is off in the API). API tests use Vitest with `unplugin-swc`. The Prisma client is generated into `apps/api/src/generated` (git-ignored); `build`, `typecheck` and `dev` generate it.
 
+- Phase 8 for later phases: the budget is `BudgetService.baselineByCostCode(projectId, tx?)` (export `EstimatesModule`). Edits bump `updatedAt` strictly forward (`stamp`), so frozen test clocks still catch stale reads. Approval subjects read the policy by date and compare it with the id stored at submission.
 - Phase 7 for later phases: uploads are raw `application/octet-stream` read by `readUpload` in the controller (no body parser; nginx allows 101 MB on `/api/`). Storage dir `DOCUMENT_STORAGE_DIR` (Compose volume `document-files`). New projects made outside `ProjectsService` must call `createDefaultFolders(tx, projectId)`; project creation inside another transaction uses `ProjectsService.createWithin`. The approved BOQ is the one with `status = APPROVED`. BOQ import JSON limit is 3 MB.
 
 **API tests**
@@ -89,6 +92,7 @@ Local E2E without Docker: build the API, run `node dist/main.js` with the Compos
 
 ## Decisions log (one line per phase; details in ASSUMPTIONS.md)
 
+- 07-12-2026 Phase 8: estimate versions are cost, separate from the BOQ (A107); the approved estimate is the budget baseline (A108); submit fixes date and limits, makers cannot approve (A109); rates visible with estimates view (A110); completed projects frozen, changes are new versions (A111). Q10 part 1 answered (no tender tracking).
 - 07-12-2026 Phase 7: intake approved by the Director becomes a planned project once (A97, A98); folders with a default list as a setting (A99); versions append-only, soft delete (A101); BOQ rates are tender pricing, each look audited (A103); one draft, one approved BOQ per project (A104). Q10 asked.
 - 06-12-2026 Phase 6: Tally-style groups (A86); one party, two roles, two names (A87); hard and soft duplicates (A88); TDS categories a setting (A90); encrypted bank accounts, reveal audited (A91); merge is final (A92); import all or nothing (A94). Q8 part 2: only the Director changes project status (owner chose the narrow reading of "only the director can change anything").
 
