@@ -1,3 +1,4 @@
+import { getSystemRole, userAccessFor } from '@erp/shared';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { roleAccess, signIn } from '@/test/fake-auth';
@@ -18,6 +19,22 @@ describe('Planning page links to the project master', () => {
     expect(
       await screen.findByRole('columnheader', { name: 'Est. completion' }),
     ).toBeInTheDocument();
+  });
+
+  it('shows the Project intake card for roles that can view documents', async () => {
+    signIn(roleAccess('planning'), 'Planner', { role: 'planning' });
+    renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open project intake' })).toHaveAttribute(
+      'href',
+      '/intakes',
+    );
+  });
+
+  it('hides the Project intake card from a user who cannot view documents', async () => {
+    signIn(userAccessFor({ ...getSystemRole('planning').grants, documents: [] }, false), 'Viewer');
+    renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open project master' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open project intake' })).not.toBeInTheDocument();
   });
 
   it('links to the project details from a single project view', async () => {

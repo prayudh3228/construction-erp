@@ -55,6 +55,12 @@ const PartyMasterPage = lazy(() =>
 const PartyDetailPage = lazy(() =>
   import('@/pages/PartyDetailPage').then((m) => ({ default: m.PartyDetailPage })),
 );
+const IntakesPage = lazy(() =>
+  import('@/pages/IntakesPage').then((m) => ({ default: m.IntakesPage })),
+);
+const IntakeDetailPage = lazy(() =>
+  import('@/pages/IntakeDetailPage').then((m) => ({ default: m.IntakeDetailPage })),
+);
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -292,6 +298,26 @@ const partyDetailRoute = createRoute({
   ),
 });
 
+const intakesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'intakes',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading project intake…" />}>
+      <IntakesPage />
+    </Suspense>
+  ),
+});
+
+const intakeDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'intakes/$intakeId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading intake…" />}>
+      <IntakeDetailPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -318,6 +344,8 @@ export const routeTree = rootRoute.addChildren([
     costCodesRoute,
     partyMasterRoute,
     partyDetailRoute,
+    intakesRoute,
+    intakeDetailRoute,
     departmentRoute,
   ]),
 ]);

@@ -393,7 +393,7 @@ interface DepartmentLink {
   id: string;
   title: string;
   text: string;
-  to: '/projects' | '/cost-codes' | '/parties';
+  to: '/projects' | '/cost-codes' | '/parties' | '/intakes';
   button: string;
 }
 
@@ -425,6 +425,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'The company standard cost code list every project starts from.',
         to: '/cost-codes',
         button: 'Open cost codes',
+      },
+      {
+        show: session?.can('documents', 'view'),
+        id: 'project-intake-heading',
+        title: 'Project intake',
+        text: 'Enquiries and tenders waiting for a decision, with their papers. An approved one becomes a project.',
+        to: '/intakes',
+        button: 'Open project intake',
       },
     ],
     finance: [partyMaster],
