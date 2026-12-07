@@ -543,6 +543,32 @@ export class PartiesService {
           tx,
         );
       }
+      // Project intakes (Phase 7) move too; converted ones stay correct as history of the client.
+      const intakes = await tx.projectIntake.findMany({
+        where: { clientPartyId: id },
+        select: { id: true, number: true, title: true },
+      });
+      if (intakes.length) {
+        await tx.projectIntake.updateMany({
+          where: { clientPartyId: id },
+          data: { clientPartyId: req.intoId },
+        });
+      }
+      for (const i of intakes) {
+        await this.audit.record(
+          {
+            event: 'intake.updated',
+            area: 'documents',
+            summary: `Changed intake ${i.number}: client ${source.tallyName} merged into ${target.tallyName}`,
+            entityType: 'intake',
+            entityId: i.id,
+            entityLabel: `${i.number} ${i.title}`,
+            changes: [{ field: 'clientPartyName', from: source.tallyName, to: target.tallyName }],
+            details: { partyMerge: true },
+          },
+          tx,
+        );
+      }
       // The duplicate's bank accounts are switched off, so nobody pays to them by mistake; they
       // stay on record for history (A92).
       const banks = await tx.partyBankAccount.updateMany({
@@ -590,6 +616,7 @@ export class PartiesService {
             keptParty: target.tallyName,
             reason: req.reason,
             projectsMoved: projects.map((p) => p.code),
+            intakesMoved: intakes.map((i) => i.number),
             bankAccountsSwitchedOff: banks.count,
             by: auth.user.username,
           },

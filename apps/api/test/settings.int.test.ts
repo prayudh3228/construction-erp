@@ -97,6 +97,7 @@ async function restore() {
     where: { effectiveFrom: { gt: new Date('2026-11-25T00:00:00.000Z') } },
   });
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
+  await prisma.documentFolder.deleteMany({ where: { project: { code: { startsWith: 'ZZS-' } } } });
   await prisma.project.deleteMany({ where: { code: { startsWith: 'ZZS-' } } });
   await prisma.role.deleteMany({ where: { key: { startsWith: ROLE_PREFIX } } });
 }

@@ -73,6 +73,9 @@ async function makeProjects(n: number) {
 
 async function cleanUp() {
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
+  await prisma.documentFolder.deleteMany({
+    where: { project: { code: { startsWith: CODE_PREFIX } } },
+  });
   await prisma.project.deleteMany({ where: { code: { startsWith: CODE_PREFIX } } });
   await prisma.role.deleteMany({ where: { key: { startsWith: ROLE_PREFIX } } });
 }

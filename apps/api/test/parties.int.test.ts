@@ -74,6 +74,7 @@ function party(name: string, extra: Record<string, unknown> = {}) {
 }
 
 async function cleanup() {
+  await prisma.documentFolder.deleteMany({ where: { project: { code: { startsWith: CODE } } } });
   await prisma.project.deleteMany({ where: { code: { startsWith: CODE } } });
   const parties = await prisma.party.findMany({
     where: { tallyName: { startsWith: NAME } },

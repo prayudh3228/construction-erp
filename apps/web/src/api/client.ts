@@ -38,6 +38,8 @@ export function resetApiActivity(): void {
 interface Options<T> {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** A file sent as the body itself (application/octet-stream), for document uploads. */
+  file?: Blob;
   schema?: ZodType<T>;
   signal?: AbortSignal;
 }
@@ -47,7 +49,7 @@ interface Options<T> {
  * requires on every write (CSRF defence). Validates the answer when a schema is given.
  */
 export async function apiFetch<T = void>(path: string, options: Options<T> = {}): Promise<T> {
-  const { method = 'GET', body, schema, signal } = options;
+  const { method = 'GET', body, file, schema, signal } = options;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -58,8 +60,10 @@ export async function apiFetch<T = void>(path: string, options: Options<T> = {})
         Accept: 'application/json',
         [CLIENT_HEADER]: 'web',
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(file !== undefined ? { 'Content-Type': 'application/octet-stream' } : {}),
       },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(file !== undefined ? { body: file } : {}),
     });
   } catch (error) {
     if (signal?.aborted) throw error;

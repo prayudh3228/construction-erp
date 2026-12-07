@@ -85,6 +85,7 @@ async function cleanup() {
   }
   await prisma.projectBlock.deleteMany({ where: { projectId: { in: ids } } });
   await prisma.numberCounter.deleteMany({ where: { scopeKey: { in: ids } } });
+  await prisma.documentFolder.deleteMany({ where: { projectId: { in: ids } } });
   await prisma.project.deleteMany({ where: { id: { in: ids } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
 }

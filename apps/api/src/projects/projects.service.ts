@@ -22,6 +22,7 @@ import { apiError } from '../common/api-error';
 import { isKnown, stripUndefined, type Tx, UUID } from '../common/db';
 import { type Project, type ProjectBlock as BlockRow } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { createDefaultFolders } from '../documents/document-settings.service';
 import { COST_CODE_LOCK } from './cost-codes.service';
 
 type ProjectRow = Project & {
@@ -181,57 +182,70 @@ export class ProjectsService {
 
   async create(auth: Authenticated, req: CreateProjectRequest): Promise<ProjectDetail> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
-        const taken = await tx.project.findUnique({ where: { code: req.code } });
-        if (taken) throw codeTaken(req.code);
-        if (req.clientPartyId) await assertUsableClient(tx, req.clientPartyId);
-        const row = await tx.project.create({
-          data: {
-            code: req.code,
-            name: req.name,
-            type: req.type === 'development' ? 'DEVELOPMENT' : 'CONTRACT',
-            city: req.city,
-            stateCode: req.stateCode ?? null,
-            siteAddress: req.siteAddress ?? null,
-            clientName: req.clientName ?? null,
-            clientPartyId: req.clientPartyId ?? null,
-            description: req.description ?? null,
-            estimatedStart: dateOf(req.estimatedStart) ?? null,
-            estimatedCompletion: dateOf(req.estimatedCompletion) ?? null,
-            createdById: auth.user.id,
-          },
-          include: COUNTS,
-        });
-        // Someone limited to their own projects must be able to see the project they created.
-        if (!auth.role.allProjects) {
-          await tx.projectAssignment.create({
-            data: { userId: auth.user.id, projectId: row.id, assignedById: auth.user.id },
-          });
-        }
-        const detail = toProjectDetail(row);
-        await this.audit.record(
-          {
-            event: 'project.created',
-            area: 'projects',
-            summary: `Created project ${row.code} (${row.name})`,
-            entityType: 'project',
-            entityId: row.id,
-            entityLabel: `${row.code} ${row.name}`,
-            projectId: row.id,
-            details: {
-              ...Object.fromEntries(AUDITED_FIELDS.map((f) => [f, detail[f]])),
-              code: row.code,
-              assignedToCreator: !auth.role.allProjects,
-            },
-          },
-          tx,
-        );
-        return detail;
-      });
+      return await this.prisma.$transaction((tx) => this.createWithin(tx, auth, req));
     } catch (e) {
       if (isKnown(e, 'P2002')) throw codeTaken(req.code);
       throw e;
     }
+  }
+
+  /**
+   * Creates a project inside the caller's transaction: the project master's New project, and an
+   * intake becoming a project (Phase 7). The new project gets the company's default folders.
+   */
+  async createWithin(
+    tx: Tx,
+    auth: Authenticated,
+    req: CreateProjectRequest,
+    details: Record<string, unknown> = {},
+  ): Promise<ProjectDetail> {
+    const taken = await tx.project.findUnique({ where: { code: req.code } });
+    if (taken) throw codeTaken(req.code);
+    if (req.clientPartyId) await assertUsableClient(tx, req.clientPartyId);
+    const row = await tx.project.create({
+      data: {
+        code: req.code,
+        name: req.name,
+        type: req.type === 'development' ? 'DEVELOPMENT' : 'CONTRACT',
+        city: req.city,
+        stateCode: req.stateCode ?? null,
+        siteAddress: req.siteAddress ?? null,
+        clientName: req.clientName ?? null,
+        clientPartyId: req.clientPartyId ?? null,
+        description: req.description ?? null,
+        estimatedStart: dateOf(req.estimatedStart) ?? null,
+        estimatedCompletion: dateOf(req.estimatedCompletion) ?? null,
+        createdById: auth.user.id,
+      },
+      include: COUNTS,
+    });
+    // Someone limited to their own projects must be able to see the project they created.
+    if (!auth.role.allProjects) {
+      await tx.projectAssignment.create({
+        data: { userId: auth.user.id, projectId: row.id, assignedById: auth.user.id },
+      });
+    }
+    const detail = toProjectDetail(row);
+    await this.audit.record(
+      {
+        event: 'project.created',
+        area: 'projects',
+        summary: `Created project ${row.code} (${row.name})`,
+        entityType: 'project',
+        entityId: row.id,
+        entityLabel: `${row.code} ${row.name}`,
+        projectId: row.id,
+        details: {
+          ...Object.fromEntries(AUDITED_FIELDS.map((f) => [f, detail[f]])),
+          code: row.code,
+          assignedToCreator: !auth.role.allProjects,
+          ...details,
+        },
+      },
+      tx,
+    );
+    await createDefaultFolders(tx, row.id);
+    return detail;
   }
 
   async update(auth: Authenticated, id: string, req: UpdateProjectRequest): Promise<ProjectDetail> {
@@ -403,6 +417,14 @@ export class ProjectsService {
           await tx.costCode.delete({ where: { id: c.id } });
         }
         await tx.projectBlock.deleteMany({ where: { projectId: id } });
+        // Empty folders go with the project (subfolders first); files keep it (RESTRICT).
+        const folders = await tx.documentFolder.findMany({
+          where: { projectId: id },
+          select: { id: true, parentId: true },
+        });
+        for (const f of orderLeavesFirst(folders)) {
+          await tx.documentFolder.delete({ where: { id: f.id } });
+        }
         await tx.project.delete({ where: { id } });
         await this.audit.record(
           {
@@ -595,4 +617,18 @@ function blockCodeTaken(code: string) {
 
 function deleteRefused(message: string) {
   return apiError(HttpStatus.CONFLICT, PROJECT_ERROR_CODES.deleteRefused, message);
+}
+
+/** Folders ordered so every folder comes before its parent (safe delete order). */
+function orderLeavesFirst<T extends { id: string; parentId: string | null }>(rows: T[]): T[] {
+  const depth = (r: T): number => {
+    let d = 0;
+    let at = r.parentId;
+    while (at && d < 50) {
+      d += 1;
+      at = rows.find((x) => x.id === at)?.parentId ?? null;
+    }
+    return d;
+  };
+  return [...rows].sort((a, b) => depth(b) - depth(a));
 }
