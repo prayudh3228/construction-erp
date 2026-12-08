@@ -393,7 +393,7 @@ interface DepartmentLink {
   id: string;
   title: string;
   text: string;
-  to: '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets';
+  to: '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets' | '/schedules';
   button: string;
 }
 
@@ -441,6 +441,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: "Each project's current budget baseline and any estimate waiting for approval.",
         to: '/budgets',
         button: 'Open budgets',
+      },
+      {
+        show: session?.can('schedule', 'view'),
+        id: 'schedules-heading',
+        title: 'Schedules: all projects',
+        text: "Each project's planned and forecast completion, progress and schedule alerts.",
+        to: '/schedules',
+        button: 'Open schedules',
       },
     ],
     finance: [partyMaster],

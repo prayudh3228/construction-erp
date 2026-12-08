@@ -65,6 +65,9 @@ const IntakeDetailPage = lazy(() =>
 const BudgetsPage = lazy(() =>
   import('@/pages/BudgetsPage').then((m) => ({ default: m.BudgetsPage })),
 );
+const SchedulesPage = lazy(() =>
+  import('@/pages/SchedulesPage').then((m) => ({ default: m.SchedulesPage })),
+);
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -335,6 +338,16 @@ const budgetsRoute = createRoute({
   ),
 });
 
+const schedulesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'schedules',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading schedules…" />}>
+      <SchedulesPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -364,6 +377,7 @@ export const routeTree = rootRoute.addChildren([
     intakesRoute,
     intakeDetailRoute,
     budgetsRoute,
+    schedulesRoute,
     departmentRoute,
   ]),
 ]);

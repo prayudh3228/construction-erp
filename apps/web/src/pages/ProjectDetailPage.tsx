@@ -20,6 +20,7 @@ import { BoqTab } from './documents/BoqTab';
 import { BudgetTab } from './estimates/BudgetTab';
 import { EstimatesTab } from './estimates/EstimatesTab';
 import { DocumentsTab } from './documents/DocumentsTab';
+import { ScheduleTab } from './schedule/ScheduleTab';
 import { BlocksTab } from './projects/BlocksTab';
 import { CostCodesPanel } from './projects/CostCodesPanel';
 import { DetailsTab } from './projects/DetailsTab';
@@ -118,6 +119,7 @@ export function ProjectDetailPage() {
   const p = query.data;
   const onReload = () => reload.mutateAsync();
   const canEstimates = session.can('estimates', 'view');
+  const canSchedule = session.can('schedule', 'view');
   const tabs = [
     'details',
     'status',
@@ -126,6 +128,7 @@ export function ProjectDetailPage() {
     'documents',
     'boq',
     ...(canEstimates ? ['estimates', 'budget'] : []),
+    ...(canSchedule ? ['schedule'] : []),
   ];
   const tab = tabParam !== undefined && tabs.includes(tabParam) ? tabParam : 'details';
 
@@ -169,6 +172,7 @@ export function ProjectDetailPage() {
           <TabsTrigger value="boq">BOQ</TabsTrigger>
           {canEstimates && <TabsTrigger value="estimates">Estimates</TabsTrigger>}
           {canEstimates && <TabsTrigger value="budget">Budget</TabsTrigger>}
+          {canSchedule && <TabsTrigger value="schedule">Schedule</TabsTrigger>}
         </TabsList>
         <TabsContent value="details">
           <DetailsTab
@@ -214,6 +218,11 @@ export function ProjectDetailPage() {
         {canEstimates && (
           <TabsContent value="budget">
             <BudgetTab projectId={p.id} />
+          </TabsContent>
+        )}
+        {canSchedule && (
+          <TabsContent value="schedule">
+            <ScheduleTab projectId={p.id} />
           </TabsContent>
         )}
       </Tabs>

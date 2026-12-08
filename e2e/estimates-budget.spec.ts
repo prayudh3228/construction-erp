@@ -99,7 +99,10 @@ test.describe.serial('estimates and budget against the real API', () => {
 
     await director.goto('/budgets');
     await expect(director.getByRole('heading', { level: 1, name: 'Budgets' })).toBeVisible(SLOW);
+    // Earlier runs leave more projects than fit on one page: find this one.
+    await director.getByRole('searchbox').fill(code);
     await expect(director.getByRole('link', { name: `${code} budget` })).toBeVisible(SLOW);
+    await director.getByRole('searchbox').fill('');
     await shot(director, 'phase-08-budgets-all-projects', true);
     await expectNoA11yViolations(director);
   });
