@@ -17,7 +17,7 @@ import { StaleNotice } from '../projects/common';
 import { ErrorList } from '../settings/shared';
 import { isScheduleStale } from './common';
 
-/** The Director fixes the planned dates (first baseline) or moves them to the forecasts. */
+/** A senior planner or project manager proposes the baseline; the Director approves it. */
 export function BaselineDialog({ view, onClose }: { view: ScheduleView; onClose: () => void }) {
   const queryClient = useQueryClient();
   const current = view.baseline?.version ?? 0;
@@ -34,27 +34,27 @@ export function BaselineDialog({ view, onClose }: { view: ScheduleView; onClose:
 
   const save = useMutation({
     mutationFn: () =>
-      scheduleClient().setBaseline({
+      scheduleClient().proposeBaseline({
         projectId: view.project.id,
         ...(reason.trim() ? { reason: reason.trim() } : {}),
         expectedBaselineVersion: current,
       }),
     onSuccess: async () => {
       await invalidateSchedule(queryClient);
-      toast.success(rebase ? `Re-baselined as B${current + 1}.` : 'Baseline B1 set.');
+      toast.success(`Baseline B${current + 1} proposed.`);
       onClose();
     },
   });
 
-  const label = rebase ? 'Re-baseline' : 'Set baseline';
+  const label = rebase ? 'Propose re-baseline' : 'Propose baseline';
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent>
         <DialogTitle>{label}</DialogTitle>
         <DialogDescription>
           {rebase
-            ? `This sets baseline B${current + 1}. The planned dates of tasks that are not finished move to their forecasts, so the plan matches what is now expected. Finished tasks keep their dates. The earlier baselines stay on record.`
-            : 'The first baseline fixes the planned dates of every task in the schedule. After that the planned dates cannot be edited; only a re-baseline moves them.'}
+            ? `This proposes baseline B${current + 1}. When the Director approves it, the planned dates of tasks that are not finished move to their forecasts, so the plan matches what is now expected. Finished tasks keep their dates. The earlier baselines stay on record.`
+            : 'The Director approves the first baseline. It then fixes the planned dates of every task in the schedule. After that the planned dates cannot be edited; only a re-baseline moves them.'}
         </DialogDescription>
         {rebase && (
           <p className="text-sm text-muted-foreground">
@@ -99,6 +99,75 @@ export function BaselineDialog({ view, onClose }: { view: ScheduleView; onClose:
             </Button>
             <Button type="submit" loading={save.isPending}>
               {label}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The Director sends a proposal back; the reason is required. */
+export function SendBackDialog({
+  proposalId,
+  onClose,
+}: {
+  proposalId: string;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [tried, setTried] = useState(false);
+  const problem = reason.trim() ? undefined : 'Say why it is sent back.';
+
+  const send = useMutation({
+    mutationFn: () => scheduleClient().rejectBaseline(proposalId, { reason: reason.trim() }),
+    onSuccess: async () => {
+      await invalidateSchedule(queryClient);
+      toast.success('Baseline sent back.');
+      onClose();
+    },
+  });
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogTitle>Send back baseline</DialogTitle>
+        <DialogDescription>The proposer sees your reason and can propose again.</DialogDescription>
+        <form
+          noValidate
+          aria-label="Send back baseline"
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTried(true);
+            if (!problem) send.mutate();
+          }}
+        >
+          <FormField label="Reason" required error={tried ? problem : undefined}>
+            <Input
+              value={reason}
+              maxLength={SCHEDULE_REASON_MAX}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </FormField>
+          {send.error && isScheduleStale(send.error) ? (
+            <StaleNotice
+              what="schedule"
+              onReload={() => {
+                void invalidateSchedule(queryClient);
+                onClose();
+              }}
+            />
+          ) : (
+            <ErrorList error={send.error} />
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" loading={send.isPending}>
+              Send back
             </Button>
           </DialogFooter>
         </form>

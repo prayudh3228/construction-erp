@@ -18,6 +18,12 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { username: 'demo.purchase', displayName: 'Demo Purchase', role: 'purchase' },
   { username: 'demo.stores', displayName: 'Demo Stores', role: 'stores' },
   { username: 'demo.planning', displayName: 'Demo Planning', role: 'planning' },
+  {
+    username: 'demo.seniorplanner',
+    displayName: 'Demo Senior Planner',
+    role: 'senior_planner',
+  },
+  { username: 'demo.pm', displayName: 'Demo Project Manager', role: 'project_manager' },
   { username: 'demo.site', displayName: 'Demo Site Engineer', role: 'site' },
   { username: 'demo.sales', displayName: 'Demo Sales', role: 'sales' },
 ];
@@ -37,6 +43,8 @@ export const DEMO_PROJECT_ASSIGNMENTS: Readonly<Record<string, readonly string[]
   'demo.purchase': ['PRJ-001', 'PRJ-002', 'PRJ-003'],
   'demo.stores': ['PRJ-001', 'PRJ-003'],
   'demo.planning': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004'],
+  'demo.seniorplanner': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004'],
+  'demo.pm': ['PRJ-001', 'PRJ-002'],
   'demo.site': ['PRJ-001', 'PRJ-003'],
   'demo.sales': ['PRJ-002', 'PRJ-004', 'PRJ-006'],
   'demo.newstarter': ['PRJ-003'],

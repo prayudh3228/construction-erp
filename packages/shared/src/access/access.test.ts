@@ -183,7 +183,17 @@ describe('default roles (the brief’s access rules)', () => {
   it('sensitive data is limited to the Director and the owning department', () => {
     expect(rolesWith('payroll', 'view')).toEqual(['director', 'hr']);
     expect(rolesWith('vendor_bank_details', 'view')).toEqual(['director', 'finance']);
-    expect(rolesWith('tender_pricing', 'view')).toEqual(['director', 'planning']);
+    expect(rolesWith('tender_pricing', 'view')).toEqual([
+      'director',
+      'planning',
+      'senior_planner',
+      'project_manager',
+    ]);
+  });
+
+  it('a senior planner or project manager proposes schedule baselines; the Director approves', () => {
+    expect(rolesWith('schedule_baseline', 'create')).toEqual(['senior_planner', 'project_manager']);
+    expect(rolesWith('schedule', 'approve')).toEqual(['director']);
   });
 
   it('a department user cannot see another department’s own data', () => {

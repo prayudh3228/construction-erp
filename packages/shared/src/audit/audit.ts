@@ -145,6 +145,12 @@ export const AUDIT_EVENTS = {
   'schedule.taskdeleted': { action: 'delete', label: 'Deleted a schedule task' },
   'schedule.progress': { action: 'edit', label: 'Recorded schedule progress' },
   'schedule.baselineset': { action: 'approve', label: 'Set a schedule baseline' },
+  'schedule.baselineproposed': { action: 'create', label: 'Proposed a schedule baseline' },
+  'schedule.baselinerejected': {
+    action: 'approve',
+    label: 'Sent back a proposed schedule baseline',
+  },
+  'schedule.baselinewithdrawn': { action: 'edit', label: 'Withdrew a proposed schedule baseline' },
   'schedule.exported': { action: 'export', label: 'Exported a schedule' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },

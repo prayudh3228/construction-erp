@@ -6,6 +6,7 @@ import {
   type CreateScheduleTaskRequest,
   DEFAULT_SCHEDULE_SETTINGS,
   finishOf,
+  hasGrant,
   formatDate,
   forecastAfterPlannedChange,
   type IsoDate,
@@ -27,7 +28,9 @@ import {
   type ScheduleTaskView,
   type ScheduleUpdateView,
   type ScheduleView,
-  type SetBaselineRequest,
+  type ApproveBaselineRequest,
+  type ProposeBaselineRequest,
+  type RejectBaselineRequest,
   type TaskDates,
   taskAlerts,
   taskDelayDays,
@@ -116,6 +119,7 @@ function baselineView(b: ScheduleBaseline): ScheduleBaselineView {
     reason: b.reason,
     setByName: b.setByName,
     setAt: b.createdAt.toISOString(),
+    proposedByName: b.proposedByName,
     taskCount: b.taskCount,
     scheduleFinish: b.scheduleFinish ? isoOf(b.scheduleFinish) : null,
   };
@@ -177,6 +181,7 @@ export class ScheduleService {
     settings: ScheduleSettings,
     hasBaseline: boolean,
     today: IsoDate,
+    baselinePending = false,
   ): ProjectPicture {
     const plannedCompletion = project.estimatedCompletion
       ? isoOf(project.estimatedCompletion)
@@ -226,6 +231,7 @@ export class ScheduleService {
       projectStarted: project.actualStart !== null,
       projectCompleted: project.status === 'COMPLETED',
       hasBaseline,
+      baselinePending,
     });
     // A completed project raises no alerts at all: it is closed.
     const taskAlertList = project.status === 'COMPLETED' ? [] : tasks.flatMap((t) => t.alerts);
@@ -250,13 +256,21 @@ export class ScheduleService {
   async view(auth: Authenticated, projectId: string): Promise<ScheduleView> {
     await this.access.assertVisible(auth, projectId);
     const project = await this.prisma.project.findUniqueOrThrow({ where: { id: projectId } });
-    const [rows, baselines, settings] = await Promise.all([
+    const [rows, baselines, settings, latestProposal] = await Promise.all([
       this.taskRows(this.prisma, [projectId]),
       this.prisma.scheduleBaseline.findMany({ where: { projectId }, orderBy: { version: 'desc' } }),
       scheduleSettingsOf(this.prisma),
+      this.prisma.scheduleBaselineProposal.findFirst({
+        where: { projectId },
+        orderBy: { proposedAt: 'desc' },
+      }),
     ]);
     const today = this.today();
-    const pic = this.picture(project, rows, settings, baselines.length > 0, today);
+    const pending = latestProposal?.status === 'PENDING' ? latestProposal : null;
+    const pic = this.picture(project, rows, settings, baselines.length > 0, today, !!pending);
+    const mayApproveRole = hasGrant(auth.role.grants, 'schedule', 'approve');
+    const own = pending?.proposedById === auth.user.id;
+    const locked = project.status === 'COMPLETED';
     return {
       project: {
         id: project.id,
@@ -273,11 +287,35 @@ export class ScheduleService {
       completion: pic.completion,
       baseline: baselines[0] ? baselineView(baselines[0]) : null,
       baselines: baselines.map(baselineView),
+      pendingBaseline: pending
+        ? {
+            id: pending.id,
+            version: pending.baseVersion + 1,
+            reason: pending.reason,
+            proposedByName: pending.proposedByName,
+            proposedAt: pending.proposedAt.toISOString(),
+            mayApprove: mayApproveRole && !own && !locked,
+            mayWithdraw: own && !locked,
+            refusal:
+              mayApproveRole && own
+                ? 'You proposed this baseline, so someone else must approve it.'
+                : null,
+          }
+        : null,
+      lastRejection:
+        latestProposal?.status === 'REJECTED'
+          ? {
+              reason: latestProposal.decisionNote ?? '',
+              decidedByName: latestProposal.decidedByName ?? '',
+              decidedAt: latestProposal.decidedAt?.toISOString() ?? '',
+              proposedByName: latestProposal.proposedByName,
+            }
+          : null,
       tasks: pic.tasks,
       alerts: pic.alerts,
       today,
       delayReasons: settings.delayReasons,
-      locked: project.status === 'COMPLETED',
+      locked,
     };
   }
 
@@ -289,7 +327,7 @@ export class ScheduleService {
       orderBy: { code: 'asc' },
     });
     const ids = projects.map((p) => p.id);
-    const [rows, baselines, settings] = await Promise.all([
+    const [rows, baselines, settings, pendings] = await Promise.all([
       this.taskRows(this.prisma, ids),
       this.prisma.scheduleBaseline.groupBy({
         by: ['projectId'],
@@ -297,7 +335,12 @@ export class ScheduleService {
         _max: { version: true },
       }),
       scheduleSettingsOf(this.prisma),
+      this.prisma.scheduleBaselineProposal.findMany({
+        where: { projectId: { in: ids }, status: 'PENDING' },
+        select: { projectId: true },
+      }),
     ]);
+    const pendingIds = new Set(pendings.map((p) => p.projectId));
     const byProject = new Map<string, TaskRow[]>();
     for (const r of rows) byProject.set(r.projectId, [...(byProject.get(r.projectId) ?? []), r]);
     const version = new Map(baselines.map((b) => [b.projectId, b._max.version ?? null]));
@@ -307,7 +350,14 @@ export class ScheduleService {
       return {
         project,
         baselineVersion: v,
-        pic: this.picture(project, byProject.get(project.id) ?? [], settings, v !== null, today),
+        pic: this.picture(
+          project,
+          byProject.get(project.id) ?? [],
+          settings,
+          v !== null,
+          today,
+          pendingIds.has(project.id),
+        ),
       };
     });
   }
@@ -800,107 +850,310 @@ export class ScheduleService {
     return this.taskView(this.prisma, id);
   }
 
-  async setBaseline(auth: Authenticated, req: SetBaselineRequest): Promise<ScheduleView> {
+  // ---- baselines (Q11): proposed by a senior planner or project manager, approved by the Director
+
+  private refuseBaseline(message: string) {
+    return apiError(HttpStatus.CONFLICT, SCHEDULE_ERROR_CODES.baselineRefused, message);
+  }
+
+  /** The baseline in force (0 when none), read under the project lock. */
+  private async currentBaseline(tx: Tx, projectId: string): Promise<number> {
+    const last = await tx.scheduleBaseline.findFirst({
+      where: { projectId },
+      orderBy: { version: 'desc' },
+    });
+    return last?.version ?? 0;
+  }
+
+  /** Locks the project (and refuses a completed one). */
+  private async lockOpenProject(tx: Tx, projectId: string): Promise<Project> {
+    await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId}::uuid FOR NO KEY UPDATE`;
+    const project = await tx.project.findUniqueOrThrow({ where: { id: projectId } });
+    if (project.status === 'COMPLETED') throw projectLocked();
+    return project;
+  }
+
+  async proposeBaseline(auth: Authenticated, req: ProposeBaselineRequest): Promise<ScheduleView> {
     await this.access.assertVisible(auth, req.projectId);
     await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${req.projectId}::uuid FOR NO KEY UPDATE`;
-      const project = await tx.project.findUniqueOrThrow({ where: { id: req.projectId } });
-      if (project.status === 'COMPLETED') throw projectLocked();
-      const last = await tx.scheduleBaseline.findFirst({
-        where: { projectId: project.id },
-        orderBy: { version: 'desc' },
-      });
-      const current = last?.version ?? 0;
+      const project = await this.lockOpenProject(tx, req.projectId);
+      const current = await this.currentBaseline(tx, project.id);
       if (current !== req.expectedBaselineVersion) {
         throw apiError(
           HttpStatus.CONFLICT,
           SCHEDULE_ERROR_CODES.stale,
-          'Someone else set a baseline after you opened the schedule. Reload and try again.',
+          'A new baseline was set after you opened the schedule. Reload and try again.',
         );
       }
-      const refuse = (message: string) =>
-        apiError(HttpStatus.CONFLICT, SCHEDULE_ERROR_CODES.baselineRefused, message);
-      if (current > 0 && !req.reason)
+      if (current > 0 && !req.reason) {
         throw invalid(['reason: Say why the schedule is re-baselined.']);
-      await tx.$queryRaw`SELECT id FROM schedule_tasks WHERE project_id = ${project.id}::uuid ORDER BY id FOR NO KEY UPDATE`;
-      const rows = await tx.scheduleTask.findMany({ where: { projectId: project.id } });
-      if (rows.length === 0) throw refuse('Add tasks to the schedule before setting a baseline.');
-      const version = current + 1;
-      await tx.$executeRaw`SELECT set_config('erp.schedule_baseline', 'on', true)`;
-      const now = this.clock.now();
-      let finish: IsoDate | null = null;
-      for (const r of rows) {
-        const d = datesOf(r);
-        // The first baseline fixes the plan as it stands; later ones move it to the forecasts.
-        const next =
-          current === 0
-            ? { plannedStart: d.plannedStart, plannedFinish: d.plannedFinish }
-            : rebaselinedDates(d);
-        if (finish === null || next.plannedFinish > finish) finish = next.plannedFinish;
-        const moved =
-          next.plannedFinish !== d.plannedFinish || next.plannedStart !== d.plannedStart;
-        const done = d.actualFinish !== null;
-        await tx.scheduleTask.update({
-          where: { id: r.id },
-          data: {
-            plannedStart: dateOf(next.plannedStart),
-            plannedFinish: dateOf(next.plannedFinish),
-            baselineVersion: version,
-            ...(done || current === 0 ? {} : { delayReason: null, delayNote: null }),
-            updatedAt: this.stamp(r),
-          },
-        });
-        if (moved) {
-          await tx.scheduleUpdate.create({
-            data: {
-              taskId: r.id,
-              kind: 'baseline',
-              percentBefore: d.percentComplete,
-              percentAfter: d.percentComplete,
-              forecastBefore: dateOf(d.forecastFinish),
-              forecastAfter: dateOf(d.forecastFinish),
-              plannedFinishBefore: dateOf(d.plannedFinish),
-              plannedFinishAfter: dateOf(next.plannedFinish),
-              actualStart: r.actualStart,
-              actualFinish: r.actualFinish,
-              delayReason: null,
-              delayNote: null,
-              note: `Baseline B${version}${req.reason ? `: ${req.reason}` : ''}`,
-              byId: auth.user.id,
-              byName: auth.user.displayName,
-              createdAt: now,
-            },
-          });
-        }
       }
-      await tx.$executeRaw`SELECT set_config('erp.schedule_baseline', 'off', true)`;
-      await tx.scheduleBaseline.create({
+      if ((await tx.scheduleTask.count({ where: { projectId: project.id } })) === 0) {
+        throw this.refuseBaseline('Add tasks to the schedule before proposing a baseline.');
+      }
+      const pending = await tx.scheduleBaselineProposal.findFirst({
+        where: { projectId: project.id, status: 'PENDING' },
+      });
+      if (pending) {
+        throw this.refuseBaseline(
+          `${pending.proposedByName} has already proposed a baseline; it is waiting for the Director.`,
+        );
+      }
+      const row = await tx.scheduleBaselineProposal.create({
         data: {
           projectId: project.id,
-          version,
+          baseVersion: current,
           reason: req.reason ?? null,
-          taskCount: rows.length,
-          scheduleFinish: finish ? dateOf(finish) : null,
-          setById: auth.user.id,
-          setByName: auth.user.displayName,
-          createdAt: now,
+          proposedById: auth.user.id,
+          proposedByName: auth.user.displayName,
+          proposedAt: this.clock.now(),
         },
       });
       await this.audit.record(
         {
-          event: 'schedule.baselineset',
-          area: 'schedule',
-          summary: `Set schedule baseline B${version} of project ${project.code} (${rows.length} tasks, planned finish ${finish ? formatDate(finish) : '-'})`,
-          entityType: 'project',
-          entityId: project.id,
-          entityLabel: `${project.code} schedule`,
+          event: 'schedule.baselineproposed',
+          area: 'schedule_baseline',
+          summary: `Proposed schedule baseline B${current + 1} of project ${project.code}`,
+          entityType: 'schedule_baseline_proposal',
+          entityId: row.id,
+          entityLabel: `${project.code} baseline B${current + 1}`,
           projectId: project.id,
-          details: { version, reason: req.reason ?? null, tasks: rows.length },
+          details: { reason: req.reason ?? null },
         },
         tx,
       );
     });
     return this.view(auth, req.projectId);
+  }
+
+  /** A pending proposal on a project this person can see, locked with its project. */
+  private async lockProposal(tx: Tx, auth: Authenticated, id: string) {
+    const notFound = () =>
+      apiError(
+        HttpStatus.NOT_FOUND,
+        SCHEDULE_ERROR_CODES.proposalNotFound,
+        'There is no such baseline proposal.',
+      );
+    if (!UUID.test(id)) throw notFound();
+    const seen = await tx.scheduleBaselineProposal.findUnique({
+      where: { id },
+      select: { projectId: true },
+    });
+    if (!seen || !(await this.access.canSee(auth, seen.projectId))) throw notFound();
+    const project = await this.lockOpenProject(tx, seen.projectId);
+    await tx.$queryRaw`SELECT id FROM schedule_baseline_proposals WHERE id = ${id}::uuid FOR UPDATE`;
+    const proposal = await tx.scheduleBaselineProposal.findUniqueOrThrow({ where: { id } });
+    if (proposal.status !== 'PENDING') {
+      throw this.refuseBaseline('This proposal has already been decided or withdrawn.');
+    }
+    return { project, proposal };
+  }
+
+  async approveBaseline(
+    auth: Authenticated,
+    id: string,
+    req: ApproveBaselineRequest,
+  ): Promise<ScheduleView> {
+    const projectId = await this.prisma.$transaction(async (tx) => {
+      const { project, proposal } = await this.lockProposal(tx, auth, id);
+      if (proposal.proposedById === auth.user.id) {
+        throw apiError(
+          HttpStatus.FORBIDDEN,
+          'APPROVAL_REFUSED',
+          'You proposed this baseline, so someone else must approve it.',
+        );
+      }
+      const current = await this.currentBaseline(tx, project.id);
+      if (current !== proposal.baseVersion) {
+        throw this.refuseBaseline(
+          'A newer baseline was set after this proposal. Send it back and propose again.',
+        );
+      }
+      const version = await this.applyBaseline(
+        tx,
+        auth,
+        project,
+        current,
+        proposal.reason,
+        proposal.proposedByName,
+      );
+      await tx.scheduleBaselineProposal.update({
+        where: { id },
+        data: {
+          status: 'APPROVED',
+          decidedById: auth.user.id,
+          decidedByName: auth.user.displayName,
+          decidedAt: this.clock.now(),
+          decisionNote: req.note ?? null,
+          baselineVersion: version,
+        },
+      });
+      return project.id;
+    });
+    return this.view(auth, projectId);
+  }
+
+  async rejectBaseline(
+    auth: Authenticated,
+    id: string,
+    req: RejectBaselineRequest,
+  ): Promise<ScheduleView> {
+    const projectId = await this.prisma.$transaction(async (tx) => {
+      const { project, proposal } = await this.lockProposal(tx, auth, id);
+      await tx.scheduleBaselineProposal.update({
+        where: { id },
+        data: {
+          status: 'REJECTED',
+          decidedById: auth.user.id,
+          decidedByName: auth.user.displayName,
+          decidedAt: this.clock.now(),
+          decisionNote: req.reason,
+        },
+      });
+      await this.audit.record(
+        {
+          event: 'schedule.baselinerejected',
+          area: 'schedule',
+          summary: `Sent back the baseline proposed by ${proposal.proposedByName} for project ${project.code}: ${req.reason}`,
+          entityType: 'schedule_baseline_proposal',
+          entityId: id,
+          entityLabel: `${project.code} baseline B${proposal.baseVersion + 1}`,
+          projectId: project.id,
+        },
+        tx,
+      );
+      return project.id;
+    });
+    return this.view(auth, projectId);
+  }
+
+  async withdrawBaseline(auth: Authenticated, id: string): Promise<ScheduleView> {
+    const projectId = await this.prisma.$transaction(async (tx) => {
+      const { project, proposal } = await this.lockProposal(tx, auth, id);
+      if (proposal.proposedById !== auth.user.id) {
+        throw apiError(
+          HttpStatus.FORBIDDEN,
+          'FORBIDDEN',
+          'Only the person who proposed this baseline can withdraw it.',
+        );
+      }
+      await tx.scheduleBaselineProposal.update({
+        where: { id },
+        data: {
+          status: 'WITHDRAWN',
+          decidedById: auth.user.id,
+          decidedByName: auth.user.displayName,
+          decidedAt: this.clock.now(),
+        },
+      });
+      await this.audit.record(
+        {
+          event: 'schedule.baselinewithdrawn',
+          area: 'schedule_baseline',
+          summary: `Withdrew the proposed baseline of project ${project.code}`,
+          entityType: 'schedule_baseline_proposal',
+          entityId: id,
+          entityLabel: `${project.code} baseline B${proposal.baseVersion + 1}`,
+          projectId: project.id,
+        },
+        tx,
+      );
+      return project.id;
+    });
+    return this.view(auth, projectId);
+  }
+
+  /**
+   * Sets the next baseline on the schedule as it stands (inside the approval's transaction, with
+   * the project locked). The first fixes the plan; later ones move unfinished tasks to their
+   * forecasts. Returns the new baseline number.
+   */
+  private async applyBaseline(
+    tx: Tx,
+    auth: Authenticated,
+    project: Project,
+    current: number,
+    reason: string | null,
+    proposedByName: string,
+  ): Promise<number> {
+    await tx.$queryRaw`SELECT id FROM schedule_tasks WHERE project_id = ${project.id}::uuid ORDER BY id FOR NO KEY UPDATE`;
+    const rows = await tx.scheduleTask.findMany({ where: { projectId: project.id } });
+    if (rows.length === 0) throw this.refuseBaseline('The schedule has no tasks to baseline.');
+    const version = current + 1;
+    await tx.$executeRaw`SELECT set_config('erp.schedule_baseline', 'on', true)`;
+    const now = this.clock.now();
+    let finish: IsoDate | null = null;
+    for (const r of rows) {
+      const d = datesOf(r);
+      // The first baseline fixes the plan as it stands; later ones move it to the forecasts.
+      const next =
+        current === 0
+          ? { plannedStart: d.plannedStart, plannedFinish: d.plannedFinish }
+          : rebaselinedDates(d);
+      if (finish === null || next.plannedFinish > finish) finish = next.plannedFinish;
+      const moved = next.plannedFinish !== d.plannedFinish || next.plannedStart !== d.plannedStart;
+      const done = d.actualFinish !== null;
+      await tx.scheduleTask.update({
+        where: { id: r.id },
+        data: {
+          plannedStart: dateOf(next.plannedStart),
+          plannedFinish: dateOf(next.plannedFinish),
+          baselineVersion: version,
+          ...(done || current === 0 ? {} : { delayReason: null, delayNote: null }),
+          updatedAt: this.stamp(r),
+        },
+      });
+      if (moved) {
+        await tx.scheduleUpdate.create({
+          data: {
+            taskId: r.id,
+            kind: 'baseline',
+            percentBefore: d.percentComplete,
+            percentAfter: d.percentComplete,
+            forecastBefore: dateOf(d.forecastFinish),
+            forecastAfter: dateOf(d.forecastFinish),
+            plannedFinishBefore: dateOf(d.plannedFinish),
+            plannedFinishAfter: dateOf(next.plannedFinish),
+            actualStart: r.actualStart,
+            actualFinish: r.actualFinish,
+            delayReason: null,
+            delayNote: null,
+            note: `Baseline B${version}${reason ? `: ${reason}` : ''}`,
+            byId: auth.user.id,
+            byName: auth.user.displayName,
+            createdAt: now,
+          },
+        });
+      }
+    }
+    await tx.$executeRaw`SELECT set_config('erp.schedule_baseline', 'off', true)`;
+    await tx.scheduleBaseline.create({
+      data: {
+        projectId: project.id,
+        version,
+        reason: reason,
+        taskCount: rows.length,
+        scheduleFinish: finish ? dateOf(finish) : null,
+        setById: auth.user.id,
+        setByName: auth.user.displayName,
+        proposedByName,
+        createdAt: now,
+      },
+    });
+    await this.audit.record(
+      {
+        event: 'schedule.baselineset',
+        area: 'schedule',
+        summary: `Approved schedule baseline B${version} of project ${project.code} proposed by ${proposedByName} (${rows.length} tasks, planned finish ${finish ? formatDate(finish) : '-'})`,
+        entityType: 'project',
+        entityId: project.id,
+        entityLabel: `${project.code} schedule`,
+        projectId: project.id,
+        details: { version, reason: reason, tasks: rows.length },
+      },
+      tx,
+    );
+    return version;
   }
 }
 

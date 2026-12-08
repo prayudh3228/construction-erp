@@ -7,8 +7,9 @@ import { addDays, daysBetween, formatDate, isValidIsoDate, type IsoDate } from '
  * the brief asks for a simple schedule, not a critical-path planner.
  *
  * Every task carries three sets of dates:
- * - PLANNED start and finish: the plan. Once the Director sets a BASELINE the planned dates of
- *   the tasks in it are fixed (the database refuses a change); only a new baseline moves them.
+ * - PLANNED start and finish: the plan. Once a BASELINE is set (proposed by a senior planner or
+ *   project manager, approved by the Director) the planned dates of the tasks in it are fixed
+ *   (the database refuses a change); only a new baseline moves them.
  * - FORECAST finish: today's best estimate of when it will finish. A forecast later than the
  *   planned finish needs a DELAY REASON from the company's list (a setting).
  * - ACTUAL start and finish, recorded with progress (percent complete) once the project has
@@ -28,6 +29,7 @@ export const SCHEDULE_ERROR_CODES = {
   progressRefused: 'SCHEDULE_PROGRESS_REFUSED',
   deleteRefused: 'SCHEDULE_DELETE_REFUSED',
   baselineRefused: 'SCHEDULE_BASELINE_REFUSED',
+  proposalNotFound: 'SCHEDULE_PROPOSAL_NOT_FOUND',
   tooManyTasks: 'SCHEDULE_TOO_MANY_TASKS',
 } as const;
 
@@ -209,6 +211,7 @@ export const SCHEDULE_ALERT_KINDS = [
   'no_update',
   'completion_late',
   'no_baseline',
+  'baseline_pending',
 ] as const;
 export type ScheduleAlertKind = (typeof SCHEDULE_ALERT_KINDS)[number];
 export type AlertSeverity = 'danger' | 'warning' | 'info';
@@ -220,6 +223,7 @@ export const ALERT_SEVERITY: Record<ScheduleAlertKind, AlertSeverity> = {
   no_update: 'warning',
   due_soon: 'info',
   no_baseline: 'info',
+  baseline_pending: 'info',
 };
 export const SCHEDULE_ALERT_LABELS: Record<ScheduleAlertKind, string> = {
   overdue: 'Overdue',
@@ -229,6 +233,7 @@ export const SCHEDULE_ALERT_LABELS: Record<ScheduleAlertKind, string> = {
   no_update: 'No update',
   completion_late: 'Completion late',
   no_baseline: 'No baseline',
+  baseline_pending: 'Baseline waiting',
 };
 
 export const scheduleAlertSchema = z.object({
@@ -297,6 +302,8 @@ export function projectScheduleAlerts(input: {
   projectStarted: boolean;
   projectCompleted: boolean;
   hasBaseline: boolean;
+  /** A proposed baseline waiting for the Director (Q11). */
+  baselinePending?: boolean;
 }): ScheduleAlert[] {
   const out: ScheduleAlert[] = [];
   if (input.projectCompleted) return out;
@@ -320,6 +327,14 @@ export function projectScheduleAlerts(input: {
       severity: ALERT_SEVERITY.no_baseline,
       taskId: null,
       message: 'The project has started but its schedule has no baseline yet.',
+    });
+  }
+  if (input.baselinePending) {
+    out.push({
+      kind: 'baseline_pending',
+      severity: ALERT_SEVERITY.baseline_pending,
+      taskId: null,
+      message: 'A proposed baseline is waiting for the Director’s approval.',
     });
   }
   return out;
@@ -582,14 +597,29 @@ export const recordProgressBodySchema = recordProgressRequestSchema.extend({
 export const moveScheduleTaskRequestSchema = z.object({ direction: z.enum(['up', 'down']) });
 export type MoveScheduleTaskRequest = z.output<typeof moveScheduleTaskRequestSchema>;
 
-export const setBaselineRequestSchema = z.object({
+/**
+ * Baselines (Q11, 08-12-2026): a senior planner or project manager PROPOSES a baseline
+ * (`schedule_baseline` create); the Director APPROVES it (`schedule` approve), which sets it on
+ * the schedule as it stands then. The proposer cannot approve their own proposal.
+ */
+export const proposeBaselineRequestSchema = z.object({
   projectId: z.uuid('Choose a project.'),
   /** Required for every baseline after the first. */
   reason: nullableText(SCHEDULE_REASON_MAX).optional(),
-  /** The baseline number the screen showed (0 when none), so two people cannot both set one. */
+  /** The baseline number the screen showed (0 when none), so two people cannot both propose one. */
   expectedBaselineVersion: z.number().int().min(0),
 });
-export type SetBaselineRequest = z.output<typeof setBaselineRequestSchema>;
+export type ProposeBaselineRequest = z.output<typeof proposeBaselineRequestSchema>;
+
+export const approveBaselineRequestSchema = z.object({
+  note: nullableText(SCHEDULE_REASON_MAX).optional(),
+});
+export type ApproveBaselineRequest = z.output<typeof approveBaselineRequestSchema>;
+
+export const rejectBaselineRequestSchema = z.object({
+  reason: z.string().trim().min(1, 'Say why it is sent back.').max(SCHEDULE_REASON_MAX),
+});
+export type RejectBaselineRequest = z.output<typeof rejectBaselineRequestSchema>;
 
 // ---------------------------------------------------------------------------------------------
 // Answers
@@ -627,8 +657,11 @@ export type ScheduleTaskView = z.infer<typeof scheduleTaskViewSchema>;
 export const scheduleBaselineViewSchema = z.object({
   version: z.number().int(),
   reason: z.string().nullable(),
+  /** The Director who approved it. */
   setByName: z.string(),
   setAt: z.string(),
+  /** Who proposed it (null for baselines set before proposals existed). */
+  proposedByName: z.string().nullable(),
   taskCount: z.number().int(),
   /** The schedule's planned finish under this baseline. */
   scheduleFinish: z.string().nullable(),
@@ -660,6 +693,30 @@ export const scheduleViewSchema = z.object({
   /** The current baseline, and every baseline set so far (newest first). */
   baseline: scheduleBaselineViewSchema.nullable(),
   baselines: z.array(scheduleBaselineViewSchema),
+  /** A proposed baseline waiting for the Director, with what the person asking may do. */
+  pendingBaseline: z
+    .object({
+      id: z.string(),
+      /** The number it will get when approved. */
+      version: z.number().int(),
+      reason: z.string().nullable(),
+      proposedByName: z.string(),
+      proposedAt: z.string(),
+      mayApprove: z.boolean(),
+      mayWithdraw: z.boolean(),
+      /** Why the person asking cannot approve it (their own proposal), when they hold approve. */
+      refusal: z.string().nullable(),
+    })
+    .nullable(),
+  /** The last proposal the Director sent back, while no newer one exists. */
+  lastRejection: z
+    .object({
+      reason: z.string(),
+      decidedByName: z.string(),
+      decidedAt: z.string(),
+      proposedByName: z.string(),
+    })
+    .nullable(),
   tasks: z.array(scheduleTaskViewSchema),
   /** Every alert: the project's first, then by task order. */
   alerts: z.array(scheduleAlertSchema),

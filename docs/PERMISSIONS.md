@@ -19,69 +19,72 @@ Built in Phase 3. Every API route names the permission it needs (a module and an
 
 ## Roles
 
-| Role     | All projects  | Two-factor | What it is for                                                                                                           |
-| -------- | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Admin    | Yes           | Required   | Manages users, roles and company settings. Sees the project list for assignments, but no business data and no payroll.   |
-| Director | Yes           | Required   | Director/CEO. Sees and approves all business data on every project, including payroll, bank details and tender pricing.  |
-| Finance  | Assigned only | Required   | Accounts: bills, payments, journals, TDS, GST, site funds and Tally. Reads purchase orders, stock and hire for matching. |
-| HR       | Assigned only | Optional   | Employees, attendance, leave, payroll and labour contractors.                                                            |
-| Purchase | Assigned only | Optional   | Indents, RFQs, quotes and purchase orders. Maintains vendors in the party master, without bank details.                  |
-| Stores   | Assigned only | Optional   | Receipts, issues, transfers, stock counts and hired items. Raises indents.                                               |
-| Planning | Assigned only | Optional   | Project setup, documents, estimates, budgets, tender pricing and schedules. Approves indents against budget.             |
-| Site     | Assigned only | Optional   | Site engineers: progress, indents, site stock, hire logs, site vouchers, attendance, quality and safety records.         |
-| Sales    | Assigned only | Optional   | Units, leads, bookings and collections on development projects.                                                          |
+| Role            | All projects  | Two-factor | What it is for                                                                                                           |
+| --------------- | ------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Admin           | Yes           | Required   | Manages users, roles and company settings. Sees the project list for assignments, but no business data and no payroll.   |
+| Director        | Yes           | Required   | Director/CEO. Sees and approves all business data on every project, including payroll, bank details and tender pricing.  |
+| Finance         | Assigned only | Required   | Accounts: bills, payments, journals, TDS, GST, site funds and Tally. Reads purchase orders, stock and hire for matching. |
+| HR              | Assigned only | Optional   | Employees, attendance, leave, payroll and labour contractors.                                                            |
+| Purchase        | Assigned only | Optional   | Indents, RFQs, quotes and purchase orders. Maintains vendors in the party master, without bank details.                  |
+| Stores          | Assigned only | Optional   | Receipts, issues, transfers, stock counts and hired items. Raises indents.                                               |
+| Planning        | Assigned only | Optional   | Project setup, documents, estimates, budgets, tender pricing and schedules. Approves indents against budget.             |
+| Senior planner  | Assigned only | Optional   | Planning, plus proposing schedule baselines for the Director to approve.                                                 |
+| Project manager | Assigned only | Optional   | Runs assigned projects: Planning, plus proposing schedule baselines and reading site stock, hire and attendance.         |
+| Site            | Assigned only | Optional   | Site engineers: progress, indents, site stock, hire logs, site vouchers, attendance, quality and safety records.         |
+| Sales           | Assigned only | Optional   | Units, leads, bookings and collections on development projects.                                                          |
 
 ## Default matrix
 
 V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: no access.
 
-| Module                   | Admin | Director | Finance | HR     | Purchase | Stores | Planning | Site  | Sales |
-| ------------------------ | ----- | -------- | ------- | ------ | -------- | ------ | -------- | ----- | ----- |
-| **Management dashboard** |       |          |         |        |          |        |          |       |       |
-| Management dashboard     |       | VX       |         |        |          |        |          |       |       |
-| **Planning**             |       |          |         |        |          |        |          |       |       |
-| Project master           | V     | VCEAX    | V       | V      | V        | V      | VCEX     | V     | V     |
-| Cost codes               |       | VAX      | V       | V      | V        | V      | VCEDX    | V     |       |
-| Project documents        |       | VAX      |         |        |          |        | VCEDX    | V     | V     |
-| Estimates and budget     |       | VAX      |         |        |          |        | VCEDX    |       |       |
-| Tender pricing ★         |       | VAX      |         |        |          |        | VCEX     |       |       |
-| Schedule                 |       | VAX      |         |        |          |        | VCEDX    | V     |       |
-| **Execution (site)**     |       |          |         |        |          |        |          |       |       |
-| Site progress            |       | VAX      |         |        |          |        | VX       | VCEDX |       |
-| **Purchase**             |       |          |         |        |          |        |          |       |       |
-| Indents                  |       | VAX      |         |        | VCEDX    | VC     | VA       | VC    |       |
-| RFQs and quotes          |       | VAX      |         |        | VCEADX   |        |          |       |       |
-| Purchase orders          |       | VAX      | VX      |        | VCEDX    | V      |          |       |       |
-| **Stores and inventory** |       |          |         |        |          |        |          |       |       |
-| Stock                    |       | VAX      | VX      |        | V        | VCEDX  |          | VCE   |       |
-| **Equipment and hire**   |       |          |         |        |          |        |          |       |       |
-| Hired items              |       | VAX      | VX      |        |          | VCEDX  |          | VC    |       |
-| **Accounts and finance** |       |          |         |        |          |        |          |       |       |
-| Party master             |       | VAX      | VCEDX   |        | VCEX     |        |          |       |       |
-| Vendor bank details ★    |       | VX       | VCEX    |        |          |        |          |       |       |
-| Bills and payments       |       | VAX      | VCEADX  |        |          |        |          |       |       |
-| Journals                 |       | VAX      | VCEADX  |        |          |        |          |       |       |
-| TDS and GST              |       | VAX      | VCEADX  |        |          |        |          |       |       |
-| Site funds               |       | VAX      | VCEADX  |        |          |        |          | VC    |       |
-| Tally integration        |       | VAX      | VCEAX   |        |          |        |          |       |       |
-| **Sales**                |       |          |         |        |          |        |          |       |       |
-| Sales                    |       | VAX      |         |        |          |        |          |       | VCEDX |
-| **HR and labour**        |       |          |         |        |          |        |          |       |       |
-| Employees and leave      |       | VAX      |         | VCEADX |          |        |          |       |       |
-| Attendance               |       | VAX      |         | VCEADX |          |        |          | VC    |       |
-| Payroll ★                |       | VAX      |         | VCEAX  |          |        |          |       |       |
-| Labour contractors       |       | VAX      | VX      | VCEDX  |          |        |          |       |       |
-| **Quality**              |       |          |         |        |          |        |          |       |       |
-| Quality                  |       | VAX      |         |        |          |        | V        | VCE   |       |
-| **Safety**               |       |          |         |        |          |        |          |       |       |
-| Safety                   |       | VAX      |         |        |          |        | V        | VCE   |       |
-| **Legal and compliance** |       |          |         |        |          |        |          |       |       |
-| Legal and compliance     |       | VAX      |         |        |          |        |          |       |       |
-| **Admin**                |       |          |         |        |          |        |          |       |       |
-| Users                    | VCEX  | V        |         |        |          |        |          |       |       |
-| Roles and permissions    | VCEDX | V        |         |        |          |        |          |       |       |
-| Company settings         | VE    | V        |         |        |          |        |          |       |       |
-| Audit log                | VX    | VX       |         |        |          |        |          |       |       |
+| Module                      | Admin | Director | Finance | HR     | Purchase | Stores | Planning | Senior planner | Project manager | Site  | Sales |
+| --------------------------- | ----- | -------- | ------- | ------ | -------- | ------ | -------- | -------------- | --------------- | ----- | ----- |
+| **Management dashboard**    |       |          |         |        |          |        |          |                |                 |       |       |
+| Management dashboard        |       | VX       |         |        |          |        |          |                |                 |       |       |
+| **Planning**                |       |          |         |        |          |        |          |                |                 |       |       |
+| Project master              | V     | VCEAX    | V       | V      | V        | V      | VCEX     | VCEX           | VCEX            | V     | V     |
+| Cost codes                  |       | VAX      | V       | V      | V        | V      | VCEDX    | VCEDX          | VCEDX           | V     |       |
+| Project documents           |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     | V     |
+| Estimates and budget        |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           |       |       |
+| Tender pricing ★            |       | VAX      |         |        |          |        | VCEX     | VCEX           | VCEX            |       |       |
+| Schedule                    |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     |       |
+| Schedule baseline proposals |       | V        |         |        |          |        | V        | VC             | VC              |       |       |
+| **Execution (site)**        |       |          |         |        |          |        |          |                |                 |       |       |
+| Site progress               |       | VAX      |         |        |          |        | VX       | VX             | VX              | VCEDX |       |
+| **Purchase**                |       |          |         |        |          |        |          |                |                 |       |       |
+| Indents                     |       | VAX      |         |        | VCEDX    | VC     | VA       | VA             | VA              | VC    |       |
+| RFQs and quotes             |       | VAX      |         |        | VCEADX   |        |          |                |                 |       |       |
+| Purchase orders             |       | VAX      | VX      |        | VCEDX    | V      |          |                |                 |       |       |
+| **Stores and inventory**    |       |          |         |        |          |        |          |                |                 |       |       |
+| Stock                       |       | VAX      | VX      |        | V        | VCEDX  |          |                | V               | VCE   |       |
+| **Equipment and hire**      |       |          |         |        |          |        |          |                |                 |       |       |
+| Hired items                 |       | VAX      | VX      |        |          | VCEDX  |          |                | V               | VC    |       |
+| **Accounts and finance**    |       |          |         |        |          |        |          |                |                 |       |       |
+| Party master                |       | VAX      | VCEDX   |        | VCEX     |        |          |                |                 |       |       |
+| Vendor bank details ★       |       | VX       | VCEX    |        |          |        |          |                |                 |       |       |
+| Bills and payments          |       | VAX      | VCEADX  |        |          |        |          |                |                 |       |       |
+| Journals                    |       | VAX      | VCEADX  |        |          |        |          |                |                 |       |       |
+| TDS and GST                 |       | VAX      | VCEADX  |        |          |        |          |                |                 |       |       |
+| Site funds                  |       | VAX      | VCEADX  |        |          |        |          |                |                 | VC    |       |
+| Tally integration           |       | VAX      | VCEAX   |        |          |        |          |                |                 |       |       |
+| **Sales**                   |       |          |         |        |          |        |          |                |                 |       |       |
+| Sales                       |       | VAX      |         |        |          |        |          |                |                 |       | VCEDX |
+| **HR and labour**           |       |          |         |        |          |        |          |                |                 |       |       |
+| Employees and leave         |       | VAX      |         | VCEADX |          |        |          |                |                 |       |       |
+| Attendance                  |       | VAX      |         | VCEADX |          |        |          |                | V               | VC    |       |
+| Payroll ★                   |       | VAX      |         | VCEAX  |          |        |          |                |                 |       |       |
+| Labour contractors          |       | VAX      | VX      | VCEDX  |          |        |          |                |                 |       |       |
+| **Quality**                 |       |          |         |        |          |        |          |                |                 |       |       |
+| Quality                     |       | VAX      |         |        |          |        | V        | V              | V               | VCE   |       |
+| **Safety**                  |       |          |         |        |          |        |          |                |                 |       |       |
+| Safety                      |       | VAX      |         |        |          |        | V        | V              | V               | VCE   |       |
+| **Legal and compliance**    |       |          |         |        |          |        |          |                |                 |       |       |
+| Legal and compliance        |       | VAX      |         |        |          |        |          |                |                 |       |       |
+| **Admin**                   |       |          |         |        |          |        |          |                |                 |       |       |
+| Users                       | VCEX  | V        |         |        |          |        |          |                |                 |       |       |
+| Roles and permissions       | VCEDX | V        |         |        |          |        |          |                |                 |       |       |
+| Company settings            | VE    | V        |         |        |          |        |          |                |                 |       |       |
+| Audit log                   | VX    | VX       |         |        |          |        |          |                |                 |       |       |
 
 ## Modules
 
@@ -94,6 +97,7 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | Estimates and budget            | `estimates`           | Planning             | VCEADX          | 8              |
 | Tender pricing (sensitive)      | `tender_pricing`      | Planning             | VCEADX          | 8              |
 | Schedule                        | `schedule`            | Planning             | VCEADX          | 9              |
+| Schedule baseline proposals     | `schedule_baseline`   | Planning             | VC----          | 9              |
 | Site progress                   | `site_reports`        | Execution (site)     | VCEADX          | 27             |
 | Indents                         | `indents`             | Purchase             | VCEADX          | 10             |
 | RFQs and quotes                 | `rfqs`                | Purchase             | VCEADX          | 11             |

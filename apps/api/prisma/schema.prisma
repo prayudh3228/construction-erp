@@ -176,31 +176,31 @@ enum ProjectStatus {
 /// The project master (Phase 3 minimal table, extended in Phase 5). The code is fixed once the
 /// project exists (document numbers carry it); the type changes only while it is planned.
 model Project {
-  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code                String              @unique
+  id                  String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String                     @unique
   name                String
   type                ProjectType
-  status              ProjectStatus       @default(PLANNED)
+  status              ProjectStatus              @default(PLANNED)
   city                String
   /// GST state code (INDIAN_STATES), optional.
-  stateCode           String?             @map("state_code")
-  siteAddress         String?             @map("site_address")
+  stateCode           String?                    @map("state_code")
+  siteAddress         String?                    @map("site_address")
   /// Free text, for a client not in the party master.
-  clientName          String?             @map("client_name")
+  clientName          String?                    @map("client_name")
   /// The client from the party master (Phase 6).
-  clientPartyId       String?             @map("client_party_id") @db.Uuid
-  clientParty         Party?              @relation(fields: [clientPartyId], references: [id], onDelete: Restrict)
+  clientPartyId       String?                    @map("client_party_id") @db.Uuid
+  clientParty         Party?                     @relation(fields: [clientPartyId], references: [id], onDelete: Restrict)
   description         String?
-  estimatedStart      DateTime?           @map("estimated_start") @db.Date
-  estimatedCompletion DateTime?           @map("estimated_completion") @db.Date
-  actualStart         DateTime?           @map("actual_start") @db.Date
-  actualCompletion    DateTime?           @map("actual_completion") @db.Date
+  estimatedStart      DateTime?                  @map("estimated_start") @db.Date
+  estimatedCompletion DateTime?                  @map("estimated_completion") @db.Date
+  actualStart         DateTime?                  @map("actual_start") @db.Date
+  actualCompletion    DateTime?                  @map("actual_completion") @db.Date
   /// Reason given with the last status change (on hold, reopened).
-  statusNote          String?             @map("status_note")
-  statusChangedAt     DateTime?           @map("status_changed_at") @db.Timestamptz(3)
-  createdById         String?             @map("created_by_id") @db.Uuid
-  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  statusNote          String?                    @map("status_note")
+  statusChangedAt     DateTime?                  @map("status_changed_at") @db.Timestamptz(3)
+  createdById         String?                    @map("created_by_id") @db.Uuid
+  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(3)
   assignments         ProjectAssignment[]
   blocks              ProjectBlock[]
   costCodes           CostCode[]
@@ -212,6 +212,7 @@ model Project {
   estimates           Estimate[]
   scheduleTasks       ScheduleTask[]
   scheduleBaselines   ScheduleBaseline[]
+  baselineProposals   ScheduleBaselineProposal[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -916,12 +917,48 @@ model ScheduleBaseline {
   reason         String?
   taskCount      Int       @map("task_count")
   scheduleFinish DateTime? @map("schedule_finish") @db.Date
+  /// Who set the baseline: the Director approving a proposal (Q11).
   setById        String?   @map("set_by_id") @db.Uuid
   setByName      String    @map("set_by_name")
+  /// Who proposed it (a senior planner or project manager); null for baselines set before Q11.
+  proposedByName String?   @map("proposed_by_name")
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([projectId, version])
   @@map("schedule_baselines")
+}
+
+enum BaselineProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+
+  @@map("baseline_proposal_status")
+}
+
+/// A new schedule baseline proposed by a senior planner or project manager, for the Director to
+/// approve (Q11). At most one pending per project; decided proposals never change (trigger).
+model ScheduleBaselineProposal {
+  id              String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId       String                 @map("project_id") @db.Uuid
+  project         Project                @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  status          BaselineProposalStatus @default(PENDING)
+  /// The baseline in force when proposed (0 = none); approval refuses if it has moved on.
+  baseVersion     Int                    @map("base_version")
+  reason          String?
+  proposedById    String?                @map("proposed_by_id") @db.Uuid
+  proposedByName  String                 @map("proposed_by_name")
+  proposedAt      DateTime               @default(now()) @map("proposed_at") @db.Timestamptz(3)
+  decidedById     String?                @map("decided_by_id") @db.Uuid
+  decidedByName   String?                @map("decided_by_name")
+  decidedAt       DateTime?              @map("decided_at") @db.Timestamptz(3)
+  decisionNote    String?                @map("decision_note")
+  /// The baseline the approval set.
+  baselineVersion Int?                   @map("baseline_version")
+
+  @@index([projectId, proposedAt])
+  @@map("schedule_baseline_proposals")
 }
 
 /// Admin > Settings > Schedule (one row): delay reasons and alert windows.

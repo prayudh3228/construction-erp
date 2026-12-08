@@ -1,4 +1,5 @@
 import { type PrismaClient } from '../../src/generated/prisma/client';
+import { demoBaselineRolesSeed } from './demo-baseline-roles';
 import { demoCompanySeed } from './demo-company';
 import { demoDocumentsSeed } from './demo-documents';
 import { demoEstimatesSeed } from './demo-estimates';
@@ -40,4 +41,5 @@ export const seeds: Seed[] = [
   demoDocumentsSeed(),
   demoEstimatesSeed(),
   demoScheduleSeed(),
+  demoBaselineRolesSeed(),
 ];

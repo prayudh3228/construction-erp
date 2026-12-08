@@ -145,6 +145,24 @@ async function addTask(actor: Actor, projectId: string, body: object): Promise<T
   return res.body as Task;
 }
 
+/** A senior planner (assigned to the project) proposes the next baseline; the Director approves. */
+async function setBaseline(director: Actor, projectId: string, version: number, reason?: string) {
+  const proposer = await makeUser('senior_planner');
+  await prisma.projectAssignment.create({ data: { userId: proposer.id, projectId } });
+  const proposed = await as(proposer).post('/schedule/baseline-proposals', {
+    projectId,
+    expectedBaselineVersion: version,
+    ...(reason ? { reason } : {}),
+  });
+  expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+  const res = await as(director).post(
+    `/schedule/baseline-proposals/${proposed.body.pendingBaseline.id}/approve`,
+    {},
+  );
+  expect(res.status, JSON.stringify(res.body)).toBe(201);
+  return res;
+}
+
 async function lastAudit(event: string) {
   return prisma.auditEvent.findFirst({ where: { event }, orderBy: { seq: 'desc' } });
 }
@@ -483,12 +501,14 @@ describe('progress, forecasts and delay reasons', () => {
 });
 
 describe('baselines', () => {
-  it('lets only the Director set a baseline, then fixes planned dates until the next one', async () => {
+  it('a senior planner proposes, the Director approves; planned dates are then fixed', async () => {
     const planning = await makeUser('planning');
     const director = await makeUser('director');
+    const senior = await makeUser('senior_planner');
     const p = await newProject(planning);
+    await prisma.projectAssignment.create({ data: { userId: senior.id, projectId: p.id } });
 
-    const empty = await as(director).post('/schedule/baseline', {
+    const empty = await as(senior).post('/schedule/baseline-proposals', {
       projectId: p.id,
       expectedBaselineVersion: 0,
     });
@@ -506,28 +526,64 @@ describe('baselines', () => {
       plannedFinish: '2027-03-31',
     });
 
+    // Plain Planning and the Director cannot propose; only a senior planner or project manager.
     await as(planning)
-      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
       .expect(403);
+    await as(director)
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
+      .expect(403);
+    const proposed = await as(senior)
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
+      .expect(201);
+    expect(proposed.body.pendingBaseline).toMatchObject({
+      version: 1,
+      mayApprove: false,
+      mayWithdraw: true,
+    });
+    expect(proposed.body.baseline).toBeNull();
+    expect(proposed.body.alerts.map((x: { kind: string }) => x.kind)).toContain('baseline_pending');
+    expect((await lastAudit('schedule.baselineproposed'))?.projectId).toBe(p.id);
+    // One pending proposal at a time.
+    const second = await as(senior).post('/schedule/baseline-proposals', {
+      projectId: p.id,
+      expectedBaselineVersion: 0,
+    });
+    expect(second.status).toBe(409);
+    // The proposer cannot approve; Planning cannot approve.
+    const id = proposed.body.pendingBaseline.id as string;
+    await as(senior).post(`/schedule/baseline-proposals/${id}/approve`, {}).expect(403);
+    await as(planning).post(`/schedule/baseline-proposals/${id}/approve`, {}).expect(403);
+
+    const directorView = (await as(director).get(`/schedule?projectId=${p.id}`).expect(200)).body;
+    expect(directorView.pendingBaseline).toMatchObject({ mayApprove: true, mayWithdraw: false });
     const b1 = await as(director)
-      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
+      .post(`/schedule/baseline-proposals/${id}/approve`, { note: 'Agreed' })
       .expect(201);
     expect(b1.body.baseline).toMatchObject({
       version: 1,
       taskCount: 2,
       scheduleFinish: '2027-03-31',
       reason: null,
+      proposedByName: expect.stringMatching(/Schedule Tester/),
     });
+    expect(b1.body.pendingBaseline).toBeNull();
     expect(b1.body.tasks.every((t: Task) => t.baselineVersion === 1)).toBe(true);
     expect((await lastAudit('schedule.baselineset'))?.entityId).toBe(p.id);
+    // Decided once.
+    const twice = await as(director).post(`/schedule/baseline-proposals/${id}/approve`, {});
+    expect(twice.status).toBe(409);
+    await expect(
+      prisma.scheduleBaselineProposal.update({ where: { id }, data: { decisionNote: 'x' } }),
+    ).rejects.toThrow(/decided/);
 
-    // Twice with the same screen: the second is stale.
-    const again = await as(director).post('/schedule/baseline', {
+    // A proposal made against B0 is stale now.
+    const stale = await as(senior).post('/schedule/baseline-proposals', {
       projectId: p.id,
       expectedBaselineVersion: 0,
     });
-    expect(again.status).toBe(409);
-    expect(again.body.code).toBe('SCHEDULE_CHANGED_SINCE_READ');
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('SCHEDULE_CHANGED_SINCE_READ');
 
     // Planned dates are fixed now (API and database), names still change.
     const aNow = b1.body.tasks.find((t: Task) => t.id === a.id) as Task;
@@ -578,18 +634,12 @@ describe('baselines', () => {
       .expect(200);
 
     // Re-baselining needs a reason, moves planned to the forecast and clears the reason.
-    const noReason = await as(director).post('/schedule/baseline', {
+    const noReason = await as(senior).post('/schedule/baseline-proposals', {
       projectId: p.id,
       expectedBaselineVersion: 1,
     });
     expect(noReason.status).toBe(400);
-    const b2 = await as(director)
-      .post('/schedule/baseline', {
-        projectId: p.id,
-        expectedBaselineVersion: 1,
-        reason: 'Revised drawings issued',
-      })
-      .expect(201);
+    const b2 = await setBaseline(director, p.id, 1, 'Revised drawings issued');
     expect(b2.body.baseline).toMatchObject({
       version: 2,
       reason: 'Revised drawings issued',
@@ -614,6 +664,73 @@ describe('baselines', () => {
     });
   });
 
+  it('sends a proposal back with a reason, lets only its proposer withdraw, and hides other projects', async () => {
+    const planning = await makeUser('planning');
+    const director = await makeUser('director');
+    const pm = await makeUser('project_manager');
+    const other = await makeUser('senior_planner');
+    const outsider = await makeUser('senior_planner');
+    const p = await newProject(planning);
+    for (const u of [pm, other]) {
+      await prisma.projectAssignment.create({ data: { userId: u.id, projectId: p.id } });
+    }
+    await addTask(planning, p.id, {
+      kind: 'milestone',
+      name: 'Handover',
+      plannedFinish: '2027-03-31',
+    });
+
+    // Unassigned: the project is hidden.
+    await as(outsider)
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
+      .expect(404);
+
+    const first = await as(pm)
+      .post('/schedule/baseline-proposals', {
+        projectId: p.id,
+        expectedBaselineVersion: 0,
+        reason: 'Plan agreed with client',
+      })
+      .expect(201);
+    const id1 = first.body.pendingBaseline.id as string;
+    expect(first.body.pendingBaseline.reason).toBe('Plan agreed with client');
+    // A rejection needs a reason; the proposer cannot reject their own.
+    await as(director).post(`/schedule/baseline-proposals/${id1}/reject`, {}).expect(400);
+    await as(pm).post(`/schedule/baseline-proposals/${id1}/reject`, { reason: 'x' }).expect(403);
+    const rejected = await as(director)
+      .post(`/schedule/baseline-proposals/${id1}/reject`, { reason: 'Handover date too early' })
+      .expect(201);
+    expect(rejected.body.pendingBaseline).toBeNull();
+    expect(rejected.body.baseline).toBeNull();
+    expect(rejected.body.lastRejection).toMatchObject({ reason: 'Handover date too early' });
+    expect((await lastAudit('schedule.baselinerejected'))?.projectId).toBe(p.id);
+
+    // Propose again; another planner cannot withdraw it, the proposer can.
+    const second = await as(pm)
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
+      .expect(201);
+    const id2 = second.body.pendingBaseline.id as string;
+    expect(
+      (await as(other).get(`/schedule?projectId=${p.id}`).expect(200)).body.pendingBaseline,
+    ).toMatchObject({ mayWithdraw: false, mayApprove: false });
+    const notMine = await as(other).post(`/schedule/baseline-proposals/${id2}/withdraw`, {});
+    expect(notMine.status).toBe(403);
+    const withdrawn = await as(pm)
+      .post(`/schedule/baseline-proposals/${id2}/withdraw`, {})
+      .expect(201);
+    expect(withdrawn.body.pendingBaseline).toBeNull();
+    expect((await lastAudit('schedule.baselinewithdrawn'))?.projectId).toBe(p.id);
+    // A withdrawn proposal cannot be approved.
+    const late = await as(director).post(`/schedule/baseline-proposals/${id2}/approve`, {});
+    expect(late.status).toBe(409);
+    const missing = await as(director).post(
+      '/schedule/baseline-proposals/00000000-0000-0000-0000-000000000000/approve',
+      {},
+    );
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe('SCHEDULE_PROPOSAL_NOT_FOUND');
+  });
+
   it('fixes the plan as it stands at the first baseline, keeping a recorded delay', async () => {
     const planning = await makeUser('planning');
     const director = await makeUser('director');
@@ -631,9 +748,7 @@ describe('baselines', () => {
         expectedUpdatedAt: t.updatedAt,
       })
       .expect(201);
-    const b1 = await as(director)
-      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
-      .expect(201);
+    const b1 = await setBaseline(director, p.id, 0);
     expect(b1.body.tasks[0]).toMatchObject({
       plannedFinish: '2026-12-20',
       forecastFinish: '2026-12-26',
@@ -683,9 +798,7 @@ describe('baselines', () => {
         expectedUpdatedAt: t.updatedAt,
       })
       .expect(201);
-    await as(director)
-      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
-      .expect(201);
+    await setBaseline(director, p.id, 0);
     await expect(
       prisma.scheduleUpdate.updateMany({ where: { taskId: t.id }, data: { note: 'x' } }),
     ).rejects.toThrow(/append-only/);
@@ -708,7 +821,6 @@ describe('baselines', () => {
 describe('access, completed projects, summary, export and settings', () => {
   it('lets Site view only, hides unassigned projects, keeps Admin out and freezes completed projects', async () => {
     const planning = await makeUser('planning');
-    const director = await makeUser('director');
     const p = await newProject(planning);
     const t = await addTask(planning, p.id, {
       name: 'Excavation',
@@ -779,8 +891,10 @@ describe('access, completed projects, summary, export and settings', () => {
         plannedFinish: '2026-12-31',
       })
       .expect(409);
-    await as(director)
-      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
+    const pm = await makeUser('project_manager');
+    await prisma.projectAssignment.create({ data: { userId: pm.id, projectId: p.id } });
+    await as(pm)
+      .post('/schedule/baseline-proposals', { projectId: p.id, expectedBaselineVersion: 0 })
       .expect(409);
     const view = (await as(planning).get(`/schedule?projectId=${p.id}`).expect(200)).body;
     expect(view.locked).toBe(true);
