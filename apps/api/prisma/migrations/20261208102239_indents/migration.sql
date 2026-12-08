@@ -163,6 +163,10 @@ BEGIN
     IF OLD."status" = 'DRAFT' AND NEW."status" NOT IN ('DRAFT', 'SUBMITTED', 'CANCELLED') THEN
       RAISE EXCEPTION 'A draft indent must be submitted first' USING ERRCODE = 'check_violation';
     END IF;
+    IF OLD."status" = 'DRAFT' AND NEW."status" = 'SUBMITTED' AND NOT EXISTS (
+         SELECT 1 FROM "indent_lines" l WHERE l."indent_id" = OLD."id") THEN
+      RAISE EXCEPTION 'An indent needs at least one line to be submitted' USING ERRCODE = 'check_violation';
+    END IF;
     IF OLD."status" = 'SUBMITTED' AND NEW."status" NOT IN ('SUBMITTED', 'DRAFT', 'APPROVED', 'REJECTED') THEN
       RAISE EXCEPTION 'A submitted indent must be decided first' USING ERRCODE = 'check_violation';
     END IF;
@@ -236,11 +240,15 @@ ALTER TABLE "indent_approvals"
 CREATE FUNCTION "indent_approvals_guard"() RETURNS trigger AS $$
 DECLARE
   s "indent_status";
+  r INTEGER;
 BEGIN
-  SELECT "status" INTO s FROM "indents" WHERE "id" = COALESCE(NEW."indent_id", OLD."indent_id");
+  SELECT "status", "round" INTO s, r FROM "indents" WHERE "id" = COALESCE(NEW."indent_id", OLD."indent_id");
   IF TG_OP = 'INSERT' THEN
     IF s IS DISTINCT FROM 'SUBMITTED' THEN
       RAISE EXCEPTION 'Only a submitted indent can be approved' USING ERRCODE = 'check_violation';
+    END IF;
+    IF NEW."round" <> r THEN
+      RAISE EXCEPTION 'An approval belongs to the current round' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
   END IF;

@@ -663,9 +663,10 @@ export class IndentsService {
       mayApprove: refusal === null,
       mayDecide:
         mayApproveModule &&
-        state !== null &&
-        state.status === 'pending' &&
-        state.roleKeys.includes(auth.role.key),
+        pending &&
+        (found.policy.selfApproval || row.createdById !== auth.user.id) &&
+        (found.id !== row.approvalPolicyId ||
+          (state !== null && state.status === 'pending' && state.roleKeys.includes(auth.role.key))),
       refusal,
     };
   }
@@ -1188,7 +1189,7 @@ export class IndentsService {
       throw apiError(
         HttpStatus.CONFLICT,
         INDENT_ERROR_CODES.approveRefused,
-        'The approval limits for indents changed after this was submitted. Return it to draft so it can be submitted again.',
+        'The approval limits for indents changed after this was submitted. An approver can return it to draft so it can be submitted again.',
       );
     }
     const given = await this.givenIn(tx, row);
@@ -1313,14 +1314,21 @@ export class IndentsService {
       const row = await this.find(tx, auth, id, true);
       this.assertSubmitted(row, outcome === 'return' ? 'returned' : 'rejected');
       this.assertFresh(row, req.expectedUpdatedAt);
-      const { found, ctx, amount } = await this.approvalContext(tx, row);
-      const state = approvalState(found.policy, amount, ctx);
-      if (
-        !hasGrant(auth.role.grants, 'indents', 'approve') ||
-        state.status !== 'pending' ||
-        !state.roleKeys.includes(auth.role.key)
-      ) {
+      const found = await this.approvals.policyOn(INDENT_SUBJECT, isoOf(row.indentDate!), tx);
+      if (!hasGrant(auth.role.grants, 'indents', 'approve')) {
         throw refused(APPROVAL_REFUSALS.notYourLevel);
+      }
+      // When the limits for its date changed after submission the route no longer applies and
+      // the indent can only go back: any approver may then return or reject it.
+      if (found.id === row.approvalPolicyId) {
+        const given = await this.givenIn(tx, row);
+        const state = approvalState(found.policy, row.routeAmountPaise as Paise, {
+          makerUserId: row.submittedById ?? '',
+          approvals: given.map((g) => ({ userId: g.userId, roleKey: g.roleKey })),
+        });
+        if (state.status !== 'pending' || !state.roleKeys.includes(auth.role.key)) {
+          throw refused(APPROVAL_REFUSALS.notYourLevel);
+        }
       }
       if (!found.policy.selfApproval && row.createdById === auth.user.id) {
         throw refused(APPROVAL_REFUSALS.ownDocument);

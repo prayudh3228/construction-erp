@@ -605,9 +605,10 @@ describe('returning, rejecting, withdrawing and cancelling', () => {
     } finally {
       await prisma.$transaction(async (tx) => {
         await tx.$executeRawUnsafe('SET LOCAL session_replication_role = replica');
-        await tx.approvalPolicyVersion.deleteMany({
-          where: { subject: 'indent', effectiveFrom: new Date('2031-01-01T00:00:00.000Z') },
-        });
+        // Replica mode skips the cascade, so the levels go first (no orphan levels left).
+        const where = { subject: 'indent', effectiveFrom: new Date('2031-01-01T00:00:00.000Z') };
+        await tx.approvalLevel.deleteMany({ where: { version: where } });
+        await tx.approvalPolicyVersion.deleteMany({ where });
       });
     }
   });
@@ -647,5 +648,94 @@ describe('lists, export and access', () => {
     // Roles without indents view are refused at the door.
     const finance = await makeUser('finance');
     await as(finance).get('/indents').expect(403);
+  });
+});
+
+describe('edge cases', () => {
+  it('refuses stale and unseen requests; after a change of limits an approver can still return it', async () => {
+    const t = await team();
+    const outsider = await makeUser('planning');
+    const p = await newProject(t.planning, [t.site]);
+    await baseline(t, p.id, { '03.01': '100000000' });
+    const draft = await draftIndent(t.site, p.id, [{ code: '03.01', quantity: '1', rate: '100' }]);
+    const stale = draft.updatedAt;
+    await as(t.site)
+      .patch(`/indents/${draft.id}`, { expectedUpdatedAt: stale, purpose: 'Changed' })
+      .expect(200);
+    await as(t.site).post(`/indents/${draft.id}/submit`, { expectedUpdatedAt: stale }).expect(409);
+    const sub = (await submit(t.site, draft.id, 201)).body;
+    // Not on the project: the indent does not exist for them.
+    await as(outsider)
+      .post(`/indents/${draft.id}/approve`, { expectedUpdatedAt: sub.updatedAt })
+      .expect(404);
+
+    // New limits from today replace the ones the indent was routed by.
+    const today = new Date('2026-12-08T00:00:00.000Z');
+    await prisma.approvalPolicyVersion.create({
+      data: {
+        subject: 'indent',
+        effectiveFrom: today,
+        mode: 'single',
+        selfApproval: false,
+        levels: { create: [{ position: 1, roleKey: 'director', upToPaise: null }] },
+      },
+    });
+    try {
+      const refused = await as(t.planning)
+        .post(`/indents/${draft.id}/approve`, { expectedUpdatedAt: sub.updatedAt })
+        .expect(409);
+      expect(refused.body.message).toContain('approval limits for indents changed');
+      expect((await detail(t.planning, draft.id)).approval.mayDecide).toBe(true);
+      const back = await as(t.planning)
+        .post(`/indents/${draft.id}/return`, {
+          expectedUpdatedAt: sub.updatedAt,
+          reason: 'Limits changed',
+        })
+        .expect(201);
+      expect(back.body).toMatchObject({ status: 'draft', number: sub.number });
+    } finally {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe('SET LOCAL session_replication_role = replica');
+        const where = { subject: 'indent', effectiveFrom: today };
+        await tx.approvalLevel.deleteMany({ where: { version: where } });
+        await tx.approvalPolicyVersion.deleteMany({ where });
+      });
+    }
+  });
+
+  it('the database refuses an empty submission and approvals outside the current round', async () => {
+    const t = await team();
+    const p = await newProject(t.planning, [t.site]);
+    const empty = await draftIndent(t.site, p.id, []);
+    await expect(
+      prisma.indent.update({
+        where: { id: empty.id },
+        data: {
+          status: 'SUBMITTED',
+          number: `IND/${p.code}/X`,
+          indentDate: new Date(),
+          submittedAt: new Date(),
+          approvalPolicyId: empty.id,
+          routeAmountPaise: 0n,
+          overBudget: false,
+          budgetCheck: {},
+        },
+      }),
+    ).rejects.toThrow(/at least one line/);
+    const draft = await draftIndent(t.site, p.id, [{ code: '03.01', quantity: '1', rate: '1' }]);
+    await submit(t.site, draft.id, 201, 'No budget yet');
+    await expect(
+      prisma.indentApproval.create({
+        data: {
+          indentId: draft.id,
+          round: 7,
+          step: 1,
+          userId: t.director.id,
+          userName: 'x',
+          roleKey: 'director',
+          roleName: 'Director',
+        },
+      }),
+    ).rejects.toThrow(/current round/);
   });
 });
