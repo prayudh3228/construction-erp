@@ -1,6 +1,6 @@
 import { PROJECT_ERROR_CODES } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, SearchX, ShieldAlert, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { isApiError } from '@/api/client';
@@ -17,6 +17,8 @@ import {
   projectMasterKeys,
 } from '@/data/project-master';
 import { BoqTab } from './documents/BoqTab';
+import { BudgetTab } from './estimates/BudgetTab';
+import { EstimatesTab } from './estimates/EstimatesTab';
 import { DocumentsTab } from './documents/DocumentsTab';
 import { BlocksTab } from './projects/BlocksTab';
 import { CostCodesPanel } from './projects/CostCodesPanel';
@@ -43,6 +45,8 @@ export function ProjectDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const canView = session?.can('projects', 'view') ?? false;
   const id = projectId ?? '';
+  // `?tab=budget` opens a tab straight from a link; the estimate tabs need estimates:view.
+  const { tab: tabParam } = useSearch({ strict: false }) as { tab?: string };
 
   const query = useQuery({
     queryKey: projectMasterKeys.project(id),
@@ -113,6 +117,17 @@ export function ProjectDetailPage() {
   const canDelete = session.can('projects', 'delete') && query.data.status === 'planned';
   const p = query.data;
   const onReload = () => reload.mutateAsync();
+  const canEstimates = session.can('estimates', 'view');
+  const tabs = [
+    'details',
+    'status',
+    'blocks',
+    'cost-codes',
+    'documents',
+    'boq',
+    ...(canEstimates ? ['estimates', 'budget'] : []),
+  ];
+  const tab = tabParam !== undefined && tabs.includes(tabParam) ? tabParam : 'details';
 
   return (
     <div className="space-y-6">
@@ -135,7 +150,16 @@ export function ProjectDetailPage() {
           )
         }
       />
-      <Tabs defaultValue="details">
+      <Tabs
+        value={tab}
+        onValueChange={(next) =>
+          void navigate({
+            to: '.',
+            search: (prev: Record<string, unknown>) => ({ ...prev, tab: next }),
+            replace: true,
+          })
+        }
+      >
         <TabsList aria-label="Project sections">
           <TabsTrigger value="details">Details</TabsTrigger>
           <TabsTrigger value="status">Status</TabsTrigger>
@@ -143,6 +167,8 @@ export function ProjectDetailPage() {
           <TabsTrigger value="cost-codes">Cost codes</TabsTrigger>
           <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="boq">BOQ</TabsTrigger>
+          {canEstimates && <TabsTrigger value="estimates">Estimates</TabsTrigger>}
+          {canEstimates && <TabsTrigger value="budget">Budget</TabsTrigger>}
         </TabsList>
         <TabsContent value="details">
           <DetailsTab
@@ -180,6 +206,16 @@ export function ProjectDetailPage() {
         <TabsContent value="boq">
           <BoqTab projectId={p.id} />
         </TabsContent>
+        {canEstimates && (
+          <TabsContent value="estimates">
+            <EstimatesTab projectId={p.id} />
+          </TabsContent>
+        )}
+        {canEstimates && (
+          <TabsContent value="budget">
+            <BudgetTab projectId={p.id} />
+          </TabsContent>
+        )}
       </Tabs>
       {deleting && (
         <ConfirmDialog

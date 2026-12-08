@@ -45,4 +45,18 @@ describe('Planning page links to the project master', () => {
       '/projects/PRJ-001',
     );
   });
+
+  it('shows the Budgets card for roles that can view estimates, and hides it otherwise', async () => {
+    signIn(roleAccess('planning'), 'Planner', { role: 'planning' });
+    const { unmount } = renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open budgets' })).toHaveAttribute(
+      'href',
+      '/budgets',
+    );
+    unmount();
+    signIn(userAccessFor({ ...getSystemRole('planning').grants, estimates: [] }, false), 'Viewer');
+    renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open project master' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open budgets' })).not.toBeInTheDocument();
+  });
 });

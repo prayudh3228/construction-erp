@@ -209,6 +209,7 @@ model Project {
   documentFolders     DocumentFolder[]
   documents           Document[]
   boqs                Boq[]
+  estimates           Estimate[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -235,20 +236,21 @@ model ProjectBlock {
 /// Cost codes: company standard (project_id null) plus each project's own (A4). Dotted codes up to
 /// four levels; a code sits under its heading (parent). Code and parent never change.
 model CostCode {
-  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  projectId   String?    @map("project_id") @db.Uuid
-  project     Project?   @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  code        String
-  name        String
-  description String?
-  unit        String?
-  active      Boolean    @default(true)
-  parentId    String?    @map("parent_id") @db.Uuid
-  parent      CostCode?  @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    CostCode[] @relation("costCodeTree")
-  boqItems    BoqItem[]
-  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String?        @map("project_id") @db.Uuid
+  project       Project?       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code          String
+  name          String
+  description   String?
+  unit          String?
+  active        Boolean        @default(true)
+  parentId      String?        @map("parent_id") @db.Uuid
+  parent        CostCode?      @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      CostCode[]     @relation("costCodeTree")
+  boqItems      BoqItem[]
+  estimateLines EstimateLine[]
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([projectId, code])
   @@index([parentId])
@@ -747,4 +749,87 @@ model BoqItem {
   @@unique([boqId, position])
   @@index([costCodeId])
   @@map("boq_items")
+}
+
+enum EstimateStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  SUPERSEDED
+
+  @@map("estimate_status")
+}
+
+/// Cost estimate versions per project (Phase 8). The approved one is the budget baseline.
+model Estimate {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String             @map("project_id") @db.Uuid
+  project          Project            @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  version          Int
+  title            String
+  status           EstimateStatus     @default(DRAFT)
+  note             String?
+  /// Where it started: blank, boq or estimate.
+  source           String
+  sourceLabel      String             @map("source_label")
+  /// Paise: the sum of the line amounts, kept up to date with every line change.
+  totalPaise       BigInt             @default(0) @map("total_paise")
+  /// Set at submission: the date the approval limits are read for.
+  estimateDate     DateTime?          @map("estimate_date") @db.Date
+  /// Each submission starts a new round of approvals.
+  round            Int                @default(0)
+  approvalPolicyId String?            @map("approval_policy_id") @db.Uuid
+  createdById      String?            @map("created_by_id") @db.Uuid
+  createdByName    String?            @map("created_by_name")
+  submittedById    String?            @map("submitted_by_id") @db.Uuid
+  submittedByName  String?            @map("submitted_by_name")
+  submittedAt      DateTime?          @map("submitted_at") @db.Timestamptz(3)
+  approvedAt       DateTime?          @map("approved_at") @db.Timestamptz(3)
+  returnReason     String?            @map("return_reason")
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lines            EstimateLine[]
+  approvals        EstimateApproval[]
+
+  @@unique([projectId, version])
+  @@map("estimates")
+}
+
+model EstimateLine {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  estimateId  String    @map("estimate_id") @db.Uuid
+  estimate    Estimate  @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  position    Int
+  itemRef     String?   @map("item_ref")
+  description String
+  unit        String
+  quantity    Decimal   @db.Decimal(15, 3)
+  /// Paise (cost rate); null while a draft line is not yet priced.
+  ratePaise   BigInt?   @map("rate_paise")
+  amountPaise BigInt?   @map("amount_paise")
+  costCodeId  String?   @map("cost_code_id") @db.Uuid
+  costCode    CostCode? @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
+
+  @@unique([estimateId, position])
+  @@index([costCodeId])
+  @@map("estimate_lines")
+}
+
+/// Approvals given, append-only. Each submission is a new round.
+model EstimateApproval {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  estimateId String   @map("estimate_id") @db.Uuid
+  estimate   Estimate @relation(fields: [estimateId], references: [id], onDelete: Cascade)
+  round      Int
+  step       Int
+  userId     String   @map("user_id") @db.Uuid
+  userName   String   @map("user_name")
+  roleKey    String   @map("role_key")
+  roleName   String   @map("role_name")
+  note       String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([estimateId, round, step])
+  @@unique([estimateId, round, userId])
+  @@map("estimate_approvals")
 }

@@ -126,6 +126,17 @@ export const AUDIT_EVENTS = {
   'boq.deleted': { action: 'delete', label: 'Deleted a draft BOQ' },
   'boq.exported': { action: 'export', label: 'Exported a BOQ' },
   'boq.ratesviewed': { action: 'view', label: 'Viewed BOQ rates (tender pricing)' },
+  // Estimates and budget (Phase 8)
+  'estimate.created': { action: 'create', label: 'Started an estimate version' },
+  'estimate.updated': { action: 'edit', label: 'Changed a draft estimate' },
+  'estimate.submitted': { action: 'edit', label: 'Submitted an estimate for approval' },
+  'estimate.withdrawn': { action: 'edit', label: 'Withdrew an estimate from approval' },
+  'estimate.returned': { action: 'approve', label: 'Returned an estimate to draft' },
+  'estimate.approvalgiven': { action: 'approve', label: 'Gave one approval of an estimate' },
+  'estimate.approved': { action: 'approve', label: 'Approved an estimate (new budget baseline)' },
+  'estimate.deleted': { action: 'delete', label: 'Deleted a draft estimate' },
+  'estimate.exported': { action: 'export', label: 'Exported an estimate' },
+  'budget.exported': { action: 'export', label: 'Exported a project budget' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },
 } as const satisfies Record<string, { action: AuditAction; label: string }>;
