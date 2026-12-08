@@ -69,6 +69,13 @@ const SchedulesPage = lazy(() =>
   import('@/pages/SchedulesPage').then((m) => ({ default: m.SchedulesPage })),
 );
 
+const IndentsPage = lazy(() =>
+  import('@/pages/IndentsPage').then((m) => ({ default: m.IndentsPage })),
+);
+const IndentDetailPage = lazy(() =>
+  import('@/pages/IndentDetailPage').then((m) => ({ default: m.IndentDetailPage })),
+);
+
 export interface RouterContext {
   queryClient: QueryClient;
 }
@@ -348,6 +355,26 @@ const schedulesRoute = createRoute({
   ),
 });
 
+const indentsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'indents',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading indents…" />}>
+      <IndentsPage />
+    </Suspense>
+  ),
+});
+
+const indentDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'indents/$indentId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading indent…" />}>
+      <IndentDetailPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -378,6 +405,8 @@ export const routeTree = rootRoute.addChildren([
     intakeDetailRoute,
     budgetsRoute,
     schedulesRoute,
+    indentsRoute,
+    indentDetailRoute,
     departmentRoute,
   ]),
 ]);
