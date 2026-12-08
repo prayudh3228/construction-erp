@@ -9,6 +9,7 @@ import { BrandingTab } from './settings/BrandingTab';
 import { CompanyTab } from './settings/CompanyTab';
 import { DocumentsTab } from './settings/DocumentsTab';
 import { NumberingTab } from './settings/NumberingTab';
+import { PurchaseSettingsTab } from './settings/PurchaseSettingsTab';
 import { ScheduleSettingsTab } from './settings/ScheduleSettingsTab';
 import { SecurityTab } from './settings/SecurityTab';
 
@@ -35,7 +36,7 @@ export function SettingsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Company settings"
-        description="Company details, branding, document numbering, approval limits, documents, schedule alerts and sign-in rules."
+        description="Company details, branding, document numbering, approval limits, documents, schedule alerts, purchase rules and sign-in rules."
       />
       <Tabs defaultValue="company">
         <TabsList aria-label="Settings sections">
@@ -45,6 +46,7 @@ export function SettingsPage() {
           <TabsTrigger value="approvals">Approval limits</TabsTrigger>
           <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="schedule">Schedule</TabsTrigger>
+          <TabsTrigger value="purchase">Purchase</TabsTrigger>
           <TabsTrigger value="signin">Sign-in</TabsTrigger>
         </TabsList>
         <TabsContent value="company">
@@ -64,6 +66,9 @@ export function SettingsPage() {
         </TabsContent>
         <TabsContent value="schedule">
           <ScheduleSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="purchase">
+          <PurchaseSettingsTab canEdit={canEdit} />
         </TabsContent>
         <TabsContent value="signin">
           <SecurityTab canEdit={canEdit} />

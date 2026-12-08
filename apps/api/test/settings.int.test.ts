@@ -78,7 +78,8 @@ let saved: {
   series: unknown[];
 };
 
-const TEST_SERIES = ['rfq', 'indent', 'credit_note'];
+// Series no seeded document uses yet (indents are seeded from Phase 10).
+const TEST_SERIES = ['rfq', 'site_fund_voucher', 'credit_note'];
 
 async function restore() {
   await prisma.companyProfile.deleteMany({});
@@ -409,10 +410,12 @@ describe('numbering series', () => {
       ),
     );
     const next = (projectId?: string) =>
-      prisma.$transaction((tx) => numbering.next(tx, 'indent', { date: '2090-07-01', projectId }));
-    expect(await next(a!.id)).toBe('IND/ZZS-A/2090-91/0001');
-    expect(await next(a!.id)).toBe('IND/ZZS-A/2090-91/0002');
-    expect(await next(b!.id)).toBe('IND/ZZS-B/2090-91/0001');
+      prisma.$transaction((tx) =>
+        numbering.next(tx, 'site_fund_voucher', { date: '2090-07-01', projectId }),
+      );
+    expect(await next(a!.id)).toBe('SFV/ZZS-A/2090-91/0001');
+    expect(await next(a!.id)).toBe('SFV/ZZS-A/2090-91/0002');
+    expect(await next(b!.id)).toBe('SFV/ZZS-B/2090-91/0001');
     await expect(next()).rejects.toMatchObject({
       response: { code: 'NUMBERING_PROJECT_REQUIRED' },
     });

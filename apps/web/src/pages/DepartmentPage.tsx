@@ -393,7 +393,8 @@ interface DepartmentLink {
   id: string;
   title: string;
   text: string;
-  to: '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets' | '/schedules';
+  to:
+    '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets' | '/schedules' | '/indents';
   button: string;
 }
 
@@ -452,7 +453,17 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
       },
     ],
     finance: [partyMaster],
-    purchase: [partyMaster],
+    purchase: [
+      {
+        show: session?.can('indents', 'view'),
+        id: 'indents-heading',
+        title: 'Indents',
+        text: 'Material requests from site and stores, checked against the project budget and approved.',
+        to: '/indents',
+        button: 'Open indents',
+      },
+      partyMaster,
+    ],
   };
   const links = (byDepartment[departmentId] ?? []).filter((l) => l.show);
   if (links.length === 0) return null;

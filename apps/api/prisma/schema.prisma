@@ -213,6 +213,7 @@ model Project {
   scheduleTasks       ScheduleTask[]
   scheduleBaselines   ScheduleBaseline[]
   baselineProposals   ScheduleBaselineProposal[]
+  indents             Indent[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -232,6 +233,7 @@ model ProjectBlock {
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
   scheduleTasks ScheduleTask[]
+  indents       Indent[]
 
   @@unique([projectId, code])
   @@map("project_blocks")
@@ -253,6 +255,7 @@ model CostCode {
   children      CostCode[]     @relation("costCodeTree")
   boqItems      BoqItem[]
   estimateLines EstimateLine[]
+  indentLines   IndentLine[]
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -972,4 +975,136 @@ model ScheduleSettings {
   updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("schedule_settings")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Purchase: indents (Phase 10)
+
+enum IndentStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("indent_status")
+}
+
+enum IndentPriority {
+  NORMAL
+  URGENT
+
+  @@map("indent_priority")
+}
+
+/// A material request against one project (Phase 10). Numbered at first submission.
+model Indent {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String           @map("project_id") @db.Uuid
+  project          Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  blockId          String?          @map("block_id") @db.Uuid
+  block            ProjectBlock?    @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  /// IND/{PROJECT}/{FY}/{SEQ}: given at first submission and kept.
+  number           String?          @unique
+  status           IndentStatus     @default(DRAFT)
+  priority         IndentPriority   @default(NORMAL)
+  requiredBy       DateTime         @map("required_by") @db.Date
+  purpose          String?
+  /// Paise: the sum of the line amounts, kept up to date with every line change.
+  totalPaise       BigInt           @default(0) @map("total_paise")
+  /// Set at submission: the date the approval limits are read for.
+  indentDate       DateTime?        @map("indent_date") @db.Date
+  /// Each submission starts a new round of approvals.
+  round            Int              @default(0)
+  approvalPolicyId String?          @map("approval_policy_id") @db.Uuid
+  /// Paise: the amount the approval route was worked out for (above every limit when over budget
+  /// under the "needs the top approver" rule).
+  routeAmountPaise BigInt?          @map("route_amount_paise")
+  overBudget       Boolean?         @map("over_budget")
+  overBudgetReason String?          @map("over_budget_reason")
+  /// The budget check as it stood at submission (rows of paise strings).
+  budgetCheck      Json?            @map("budget_check")
+  createdById      String?          @map("created_by_id") @db.Uuid
+  createdByName    String?          @map("created_by_name")
+  submittedById    String?          @map("submitted_by_id") @db.Uuid
+  submittedByName  String?          @map("submitted_by_name")
+  submittedAt      DateTime?        @map("submitted_at") @db.Timestamptz(3)
+  approvedAt       DateTime?        @map("approved_at") @db.Timestamptz(3)
+  closedById       String?          @map("closed_by_id") @db.Uuid
+  closedByName     String?          @map("closed_by_name")
+  closedAt         DateTime?        @map("closed_at") @db.Timestamptz(3)
+  /// The reason given for the last return, rejection or cancellation.
+  reason           String?
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lines            IndentLine[]
+  approvals        IndentApproval[]
+
+  @@index([projectId, status])
+  @@index([blockId])
+  @@map("indents")
+}
+
+model IndentLine {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  indentId    String    @map("indent_id") @db.Uuid
+  indent      Indent    @relation(fields: [indentId], references: [id], onDelete: Cascade)
+  position    Int
+  description String
+  unit        String
+  quantity    Decimal   @db.Decimal(15, 3)
+  /// Paise, estimated; null while a draft line has no rate yet.
+  ratePaise   BigInt?   @map("rate_paise")
+  amountPaise BigInt?   @map("amount_paise")
+  costCodeId  String?   @map("cost_code_id") @db.Uuid
+  costCode    CostCode? @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
+  remarks     String?
+
+  @@unique([indentId, position])
+  @@index([costCodeId])
+  @@map("indent_lines")
+}
+
+model IndentApproval {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  indentId  String   @map("indent_id") @db.Uuid
+  indent    Indent   @relation(fields: [indentId], references: [id], onDelete: Cascade)
+  round     Int
+  step      Int
+  userId    String   @map("user_id") @db.Uuid
+  userName  String   @map("user_name")
+  roleKey   String   @map("role_key")
+  roleName  String   @map("role_name")
+  note      String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([indentId, round, step])
+  @@unique([indentId, round, userId])
+  @@map("indent_approvals")
+}
+
+/// Purchase settings (one row): what happens to an indent over budget (Phase 10).
+model PurchaseSettings {
+  id               Int      @id @default(1)
+  indentOverBudget String   @map("indent_over_budget")
+  updatedById      String?  @map("updated_by_id") @db.Uuid
+  updatedByName    String?  @map("updated_by_name")
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("purchase_settings")
+}
+
+/// The material list (Q12) that indent lines are picked from. Demo list for now; the Stores
+/// phase adds codes and stock. Names are unique ignoring case (index in the migration).
+model Material {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  unit      String
+  category  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([category, name])
+  @@map("materials")
 }

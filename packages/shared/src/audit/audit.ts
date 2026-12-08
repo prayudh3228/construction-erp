@@ -79,6 +79,7 @@ export const AUDIT_EVENTS = {
   'settings.approval_version_deleted': { action: 'delete', label: 'Deleted approval limits' },
   'settings.documents_updated': { action: 'edit', label: 'Changed the document settings' },
   'settings.schedule_updated': { action: 'edit', label: 'Changed the schedule settings' },
+  'settings.purchase_updated': { action: 'edit', label: 'Changed the purchase settings' },
   // Project master and cost codes (Phase 5)
   'project.created': { action: 'create', label: 'Created a project' },
   'project.updated': { action: 'edit', label: 'Changed a project' },
@@ -152,6 +153,18 @@ export const AUDIT_EVENTS = {
   },
   'schedule.baselinewithdrawn': { action: 'edit', label: 'Withdrew a proposed schedule baseline' },
   'schedule.exported': { action: 'export', label: 'Exported a schedule' },
+  // Indents (Phase 10)
+  'indent.created': { action: 'create', label: 'Started an indent' },
+  'indent.updated': { action: 'edit', label: 'Changed a draft indent' },
+  'indent.deleted': { action: 'delete', label: 'Deleted a draft indent' },
+  'indent.submitted': { action: 'edit', label: 'Submitted an indent for approval' },
+  'indent.withdrawn': { action: 'edit', label: 'Withdrew an indent from approval' },
+  'indent.returned': { action: 'approve', label: 'Returned an indent to draft' },
+  'indent.rejected': { action: 'approve', label: 'Rejected an indent' },
+  'indent.approvalgiven': { action: 'approve', label: 'Gave one approval of an indent' },
+  'indent.approved': { action: 'approve', label: 'Approved an indent' },
+  'indent.cancelled': { action: 'edit', label: 'Cancelled an indent' },
+  'indent.exported': { action: 'export', label: 'Exported indents' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },
 } as const satisfies Record<string, { action: AuditAction; label: string }>;
