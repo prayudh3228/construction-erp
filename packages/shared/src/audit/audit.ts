@@ -78,6 +78,7 @@ export const AUDIT_EVENTS = {
   'settings.approval_version_updated': { action: 'edit', label: 'Changed approval limits' },
   'settings.approval_version_deleted': { action: 'delete', label: 'Deleted approval limits' },
   'settings.documents_updated': { action: 'edit', label: 'Changed the document settings' },
+  'settings.schedule_updated': { action: 'edit', label: 'Changed the schedule settings' },
   // Project master and cost codes (Phase 5)
   'project.created': { action: 'create', label: 'Created a project' },
   'project.updated': { action: 'edit', label: 'Changed a project' },
@@ -137,6 +138,14 @@ export const AUDIT_EVENTS = {
   'estimate.deleted': { action: 'delete', label: 'Deleted a draft estimate' },
   'estimate.exported': { action: 'export', label: 'Exported an estimate' },
   'budget.exported': { action: 'export', label: 'Exported a project budget' },
+  // Schedule and completion tracking (Phase 9)
+  'schedule.taskcreated': { action: 'create', label: 'Added a schedule task or milestone' },
+  'schedule.taskupdated': { action: 'edit', label: 'Changed a schedule task' },
+  'schedule.taskmoved': { action: 'edit', label: 'Moved a schedule task' },
+  'schedule.taskdeleted': { action: 'delete', label: 'Deleted a schedule task' },
+  'schedule.progress': { action: 'edit', label: 'Recorded schedule progress' },
+  'schedule.baselineset': { action: 'approve', label: 'Set a schedule baseline' },
+  'schedule.exported': { action: 'export', label: 'Exported a schedule' },
   // Audit log
   'audit.exported': { action: 'export', label: 'Exported the audit log' },
 } as const satisfies Record<string, { action: AuditAction; label: string }>;

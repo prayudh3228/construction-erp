@@ -82,3 +82,22 @@ export function financialYearOf(date: IsoDate): FinancialYear {
     startYear,
   };
 }
+
+function utcDay(date: IsoDate): number {
+  if (!isValidIsoDate(date)) throw new RangeError(`Invalid date: "${date}"`);
+  return Date.UTC(
+    Number(date.slice(0, 4)),
+    Number(date.slice(5, 7)) - 1,
+    Number(date.slice(8, 10)),
+  );
+}
+
+/** Calendar days from `from` to `to` (negative when `to` is earlier). */
+export function daysBetween(from: IsoDate, to: IsoDate): number {
+  return Math.round((utcDay(to) - utcDay(from)) / 86_400_000);
+}
+
+/** The calendar date `days` after (or before, when negative) a date. */
+export function addDays(date: IsoDate, days: number): IsoDate {
+  return new Date(utcDay(date) + days * 86_400_000).toISOString().slice(0, 10);
+}

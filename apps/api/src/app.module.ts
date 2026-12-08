@@ -5,6 +5,7 @@ import { AuthModule } from './auth/auth.module';
 import { ConfigModule } from './config/config.module';
 import { DocumentsModule } from './documents/documents.module';
 import { EstimatesModule } from './estimates/estimates.module';
+import { ScheduleModule } from './schedule/schedule.module';
 import { HealthModule } from './health/health.module';
 import { PartiesModule } from './parties/parties.module';
 import { ProjectsModule } from './projects/projects.module';
@@ -25,6 +26,7 @@ import { UsersModule } from './users/users.module';
     PartiesModule,
     DocumentsModule,
     EstimatesModule,
+    ScheduleModule,
     HealthModule,
   ],
 })

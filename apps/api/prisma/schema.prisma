@@ -210,6 +210,8 @@ model Project {
   documents           Document[]
   boqs                Boq[]
   estimates           Estimate[]
+  scheduleTasks       ScheduleTask[]
+  scheduleBaselines   ScheduleBaseline[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -217,17 +219,18 @@ model Project {
 
 /// A tower, wing or phase inside a project (optional; A3).
 model ProjectBlock {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  projectId String   @map("project_id") @db.Uuid
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  code      String
-  name      String
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String         @map("project_id") @db.Uuid
+  project       Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code          String
+  name          String
   /// tower, wing, phase or other.
-  kind      String
-  sortOrder Int      @default(0) @map("sort_order")
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  kind          String
+  sortOrder     Int            @default(0) @map("sort_order")
+  active        Boolean        @default(true)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  scheduleTasks ScheduleTask[]
 
   @@unique([projectId, code])
   @@map("project_blocks")
@@ -832,4 +835,104 @@ model EstimateApproval {
   @@unique([estimateId, round, step])
   @@unique([estimateId, round, userId])
   @@map("estimate_approvals")
+}
+
+enum ScheduleTaskKind {
+  TASK
+  MILESTONE
+
+  @@map("schedule_task_kind")
+}
+
+/// Schedule tasks and milestones (Phase 9): a simple ordered list per project, no links.
+/// Planned dates are fixed once the task is in a baseline (trigger); a milestone has one date.
+/// delay_reason is set exactly when the finish (actual, else forecast) is after the planned finish.
+model ScheduleTask {
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId       String           @map("project_id") @db.Uuid
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  blockId         String?          @map("block_id") @db.Uuid
+  block           ProjectBlock?    @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  position        Int
+  kind            ScheduleTaskKind
+  name            String
+  notes           String?
+  plannedStart    DateTime         @map("planned_start") @db.Date
+  plannedFinish   DateTime         @map("planned_finish") @db.Date
+  forecastFinish  DateTime         @map("forecast_finish") @db.Date
+  actualStart     DateTime?        @map("actual_start") @db.Date
+  actualFinish    DateTime?        @map("actual_finish") @db.Date
+  percentComplete Int              @default(0) @map("percent_complete") @db.SmallInt
+  delayReason     String?          @map("delay_reason")
+  delayNote       String?          @map("delay_note")
+  /// The baseline whose planned dates this task carries; null while they can still change.
+  baselineVersion Int?             @map("baseline_version")
+  lastProgressAt  DateTime?        @map("last_progress_at") @db.Timestamptz(3)
+  createdById     String?          @map("created_by_id") @db.Uuid
+  createdByName   String?          @map("created_by_name")
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  updates         ScheduleUpdate[]
+
+  @@index([projectId, position])
+  @@index([blockId])
+  @@map("schedule_tasks")
+}
+
+/// The history of each task (append-only): progress updates and the planned dates a baseline set.
+model ScheduleUpdate {
+  id                  String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// Order of recording (several updates can share an instant).
+  seq                 BigInt       @unique @default(autoincrement())
+  taskId              String       @map("task_id") @db.Uuid
+  task                ScheduleTask @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  /// progress or baseline.
+  kind                String
+  percentBefore       Int          @map("percent_before") @db.SmallInt
+  percentAfter        Int          @map("percent_after") @db.SmallInt
+  forecastBefore      DateTime     @map("forecast_before") @db.Date
+  forecastAfter       DateTime     @map("forecast_after") @db.Date
+  plannedFinishBefore DateTime     @map("planned_finish_before") @db.Date
+  plannedFinishAfter  DateTime     @map("planned_finish_after") @db.Date
+  actualStart         DateTime?    @map("actual_start") @db.Date
+  actualFinish        DateTime?    @map("actual_finish") @db.Date
+  delayReason         String?      @map("delay_reason")
+  delayNote           String?      @map("delay_note")
+  note                String?
+  byId                String?      @map("by_id") @db.Uuid
+  byName              String       @map("by_name")
+  createdAt           DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([taskId, createdAt])
+  @@map("schedule_updates")
+}
+
+/// Baselines set on a project's schedule (append-only), numbered 1, 2, ...
+model ScheduleBaseline {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  project        Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  version        Int
+  reason         String?
+  taskCount      Int       @map("task_count")
+  scheduleFinish DateTime? @map("schedule_finish") @db.Date
+  setById        String?   @map("set_by_id") @db.Uuid
+  setByName      String    @map("set_by_name")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([projectId, version])
+  @@map("schedule_baselines")
+}
+
+/// Admin > Settings > Schedule (one row): delay reasons and alert windows.
+model ScheduleSettings {
+  id            Int      @id @default(1)
+  delayReasons  String[] @map("delay_reasons")
+  dueSoonDays   Int      @map("due_soon_days")
+  staleDays     Int      @map("stale_days")
+  updatedById   String?  @map("updated_by_id") @db.Uuid
+  updatedByName String?  @map("updated_by_name")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("schedule_settings")
 }
