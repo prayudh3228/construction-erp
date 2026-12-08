@@ -12,6 +12,7 @@ import { resetFakeIntakes } from './test/fake-intakes';
 import { resetFakeParties } from './test/fake-parties';
 import { resetFakeProjectMaster } from './test/fake-project-master';
 import { resetFakeRoles } from './test/fake-roles';
+import { resetFakeSchedule } from './test/fake-schedule';
 import { resetFakeSettings } from './test/fake-settings';
 import { resetFakeUsers } from './test/fake-users';
 
@@ -53,6 +54,7 @@ beforeEach(() => {
   resetFakeIntakes();
   resetFakeDocuments();
   resetFakeEstimates();
+  resetFakeSchedule();
   resetApiActivity();
   setProjectsSource(demoProjectsSource);
 });

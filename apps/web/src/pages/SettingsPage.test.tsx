@@ -5,6 +5,7 @@ import { axeViolations } from '@/test/axe';
 import { FAKE_PASSWORD, roleAccess, signIn } from '@/test/fake-auth';
 import { fakeBranding } from '@/test/fake-branding';
 import { FAKE_TODAY, fakeCompanyProfile, fakeSettings } from '@/test/fake-settings';
+import { fakeSchedule } from '@/test/fake-schedule';
 import { renderApp } from '@/test/render-app';
 import { type DocumentsClient, setDocumentsClient } from '@/data/documents';
 import { vi } from 'vitest';
@@ -624,6 +625,55 @@ describe('Company settings: documents', () => {
     expect(screen.queryByRole('button', { name: 'Add folder' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Save document settings' }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe('Company settings: schedule', () => {
+  it('shows the starting values and saves a changed list and day counts', async () => {
+    const { user } = await openTab('Schedule', 'Schedule settings');
+    expect(await screen.findByLabelText('Delay reason 1')).toHaveValue('Client decision or change');
+    expect(screen.getByLabelText('Milestone due soon (days)')).toHaveValue('7');
+    expect(screen.getByLabelText('No update after (days)')).toHaveValue('14');
+    expect(screen.getByText(/verify with the company before go-live/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove delay reason 10' }));
+    await user.click(screen.getByRole('button', { name: 'Add delay reason' }));
+    await user.type(screen.getByLabelText('Delay reason 10'), 'Strike');
+    await user.clear(screen.getByLabelText('No update after (days)'));
+    await user.type(screen.getByLabelText('No update after (days)'), '21');
+    await user.click(screen.getByRole('button', { name: 'Save schedule settings' }));
+    expect(await screen.findByText('Schedule settings saved.')).toBeInTheDocument();
+    expect(fakeSchedule.settings.staleDays).toBe(21);
+    expect(fakeSchedule.settings.delayReasons).toHaveLength(10);
+    expect(fakeSchedule.settings.delayReasons[9]).toBe('Strike');
+  });
+
+  it('refuses an empty or repeated reason and days out of range', async () => {
+    const { user } = await openTab('Schedule', 'Schedule settings');
+    await screen.findByLabelText('Delay reason 1');
+    await user.click(screen.getByRole('button', { name: 'Add delay reason' }));
+    await user.clear(screen.getByLabelText('Delay reason 2'));
+    await user.type(screen.getByLabelText('Delay reason 2'), 'client decision or change');
+    await user.clear(screen.getByLabelText('Milestone due soon (days)'));
+    await user.type(screen.getByLabelText('Milestone due soon (days)'), '120');
+    await user.clear(screen.getByLabelText('No update after (days)'));
+    await user.type(screen.getByLabelText('No update after (days)'), 'abc');
+    await user.click(screen.getByRole('button', { name: 'Save schedule settings' }));
+    expect(await screen.findByText('Enter the reason.')).toBeInTheDocument();
+    expect(screen.getByText('Use a whole number of days.')).toBeInTheDocument();
+    expect(screen.getByText('Due soon: use at most 90 days.')).toBeInTheDocument();
+    expect(fakeSchedule.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it('is read-only without settings:edit', async () => {
+    signIn(userAccessFor({ settings: ['view'] }, false), 'Viewer');
+    const { user } = renderApp('/admin/settings');
+    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    expect(await screen.findByLabelText('Delay reason 1')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Add delay reason' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save schedule settings' }),
     ).not.toBeInTheDocument();
   });
 });

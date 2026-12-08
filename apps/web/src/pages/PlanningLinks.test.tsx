@@ -59,4 +59,18 @@ describe('Planning page links to the project master', () => {
     expect(await screen.findByRole('link', { name: 'Open project master' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Open budgets' })).not.toBeInTheDocument();
   });
+
+  it('shows the Schedules card for roles that can view schedules, and hides it otherwise', async () => {
+    signIn(roleAccess('planning'), 'Planner', { role: 'planning' });
+    const { unmount } = renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open schedules' })).toHaveAttribute(
+      'href',
+      '/schedules',
+    );
+    unmount();
+    signIn(userAccessFor({ ...getSystemRole('planning').grants, schedule: [] }, false), 'Viewer');
+    renderApp('/planning');
+    expect(await screen.findByRole('link', { name: 'Open project master' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open schedules' })).not.toBeInTheDocument();
+  });
 });
