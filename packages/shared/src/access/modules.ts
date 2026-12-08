@@ -33,6 +33,7 @@ export const MODULE_KEYS = [
   'estimates',
   'tender_pricing',
   'schedule',
+  'schedule_baseline',
   // Execution (site)
   'site_reports',
   // Purchase
@@ -150,9 +151,19 @@ export const MODULES: readonly ModuleInfo[] = [
   {
     key: 'schedule',
     label: 'Schedule',
-    description: 'Tasks, milestones, completion forecasts and delay reasons.',
+    description:
+      'Tasks, milestones, completion forecasts and delay reasons. Approve: approve schedule baselines.',
     department: 'planning',
     actions: ALL,
+    phase: 9,
+  },
+  {
+    key: 'schedule_baseline',
+    label: 'Schedule baseline proposals',
+    description:
+      'Propose a new schedule baseline (create); the Director approves it with Schedule approve.',
+    department: 'planning',
+    actions: ['view', 'create'],
     phase: 9,
   },
   {

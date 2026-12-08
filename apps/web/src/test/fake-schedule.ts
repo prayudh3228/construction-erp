@@ -2,7 +2,10 @@ import {
   SCHEDULE_ERROR_CODES,
   SCHEDULE_MAX_TASKS,
   DEFAULT_SCHEDULE_SETTINGS,
+  type ApproveBaselineRequest,
   type CreateScheduleTaskRequest,
+  type ProposeBaselineRequest,
+  type RejectBaselineRequest,
   type IsoDate,
   type RecordProgressRequest,
   type ScheduleAlert,
@@ -15,7 +18,6 @@ import {
   type ScheduleTaskView,
   type ScheduleUpdateView,
   type ScheduleView,
-  type SetBaselineRequest,
   type UpdateScheduleTaskRequest,
   applyProgress,
   can,
@@ -75,10 +77,25 @@ interface Baseline extends ScheduleBaselineView {
   projectId: string;
 }
 
+interface Proposal {
+  id: string;
+  projectId: string;
+  baseVersion: number;
+  reason: string | null;
+  proposedById: string;
+  proposedByName: string;
+  proposedAt: string;
+  status: 'pending' | 'approved' | 'rejected' | 'withdrawn';
+  decidedByName: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+}
+
 /** In-memory schedules that follow the API's rules closely enough for the screens. */
 export class FakeSchedule implements ScheduleClient {
   rows: Row[] = [];
   baselines: Baseline[] = [];
+  proposals: Proposal[] = [];
   settings: ScheduleSettings = {
     ...DEFAULT_SCHEDULE_SETTINGS,
     delayReasons: [...DEFAULT_SCHEDULE_SETTINGS.delayReasons],
@@ -145,6 +162,7 @@ export class FakeSchedule implements ScheduleClient {
           version: 1,
           reason: null,
           setByName: 'Demo Director',
+          proposedByName: null,
           setAt: `${demo.baselineOn}T09:00:00.000Z`,
           taskCount: demo.tasks.length,
           scheduleFinish: demo.tasks.reduce(
@@ -214,12 +232,25 @@ export class FakeSchedule implements ScheduleClient {
     if (!row) throw err(404, SCHEDULE_ERROR_CODES.taskNotFound, 'That task was not found.');
     return row;
   }
-  private need(action: 'create' | 'edit' | 'delete' | 'approve' | 'export') {
+  private need(
+    action: 'create' | 'edit' | 'delete' | 'approve' | 'export',
+    module: 'schedule' | 'schedule_baseline' = 'schedule',
+  ) {
     const access = fakeAuth.current?.user.access;
-    if (!access || !can(access, 'schedule', action)) {
+    if (!access || !can(access, module, action)) {
       throw err(403, 'FORBIDDEN', 'You do not have permission to do that.');
     }
   }
+  private pendingOf = (projectId: string) =>
+    this.proposals.find((p) => p.projectId === projectId && p.status === 'pending');
+  private proposal(id: string): Proposal {
+    const p = this.proposals.find((x) => x.id === id);
+    if (!p) {
+      throw err(404, SCHEDULE_ERROR_CODES.proposalNotFound, 'There is no such baseline proposal.');
+    }
+    return p;
+  }
+  private myId = () => fakeAuth.current?.user.id ?? 'nobody';
   private unlocked(projectId: string) {
     if (this.project(projectId).status === 'completed') {
       throw err(
@@ -292,6 +323,7 @@ export class FakeSchedule implements ScheduleClient {
         projectStarted: project.actualStart !== null,
         projectCompleted: project.status === 'completed',
         hasBaseline: baselines.length > 0,
+        baselinePending: this.pendingOf(projectId) !== undefined,
       }),
       ...tasks.flatMap((t) => t.alerts),
     ];
@@ -302,6 +334,12 @@ export class FakeSchedule implements ScheduleClient {
 
   view = vi.fn(async (projectId: string): Promise<ScheduleView> => {
     const { project, tasks, completion, baselines, alerts } = this.build(projectId);
+    const pending = this.pendingOf(projectId);
+    const latest = this.proposals.filter((p) => p.projectId === projectId).at(-1);
+    const access = fakeAuth.current?.user.access;
+    const roleApproves = access ? can(access, 'schedule', 'approve') : false;
+    const own = pending?.proposedById === this.myId();
+    const locked = project.status === 'completed';
     return {
       project: {
         id: project.id,
@@ -316,11 +354,35 @@ export class FakeSchedule implements ScheduleClient {
       completion,
       baseline: baselines[0] ?? null,
       baselines,
+      pendingBaseline: pending
+        ? {
+            id: pending.id,
+            version: pending.baseVersion + 1,
+            reason: pending.reason,
+            proposedByName: pending.proposedByName,
+            proposedAt: pending.proposedAt,
+            mayApprove: roleApproves && !own && !locked,
+            mayWithdraw: own && !locked,
+            refusal:
+              roleApproves && own
+                ? 'You proposed this baseline, so someone else must approve it.'
+                : null,
+          }
+        : null,
+      lastRejection:
+        latest?.status === 'rejected'
+          ? {
+              reason: latest.decisionNote ?? '',
+              decidedByName: latest.decidedByName ?? '',
+              decidedAt: latest.decidedAt ?? '',
+              proposedByName: latest.proposedByName,
+            }
+          : null,
       tasks,
       alerts,
       today: this.today,
       delayReasons: [...this.settings.delayReasons],
-      locked: project.status === 'completed',
+      locked,
     };
   });
 
@@ -370,12 +432,18 @@ export class FakeSchedule implements ScheduleClient {
 
   // ---- changes -------------------------------------------------------------------------
 
-  setBaseline = vi.fn(async (input: SetBaselineRequest): Promise<ScheduleView> => {
-    this.need('approve');
-    this.unlocked(input.projectId);
-    const current = this.baselines
-      .filter((b) => b.projectId === input.projectId)
+  private refuseBaseline(message: string): never {
+    throw err(409, SCHEDULE_ERROR_CODES.baselineRefused, message);
+  }
+  private currentVersion = (projectId: string) =>
+    this.baselines
+      .filter((b) => b.projectId === projectId)
       .reduce((m, b) => Math.max(m, b.version), 0);
+
+  proposeBaseline = vi.fn(async (input: ProposeBaselineRequest): Promise<ScheduleView> => {
+    this.need('create', 'schedule_baseline');
+    this.unlocked(input.projectId);
+    const current = this.currentVersion(input.projectId);
     if (input.expectedBaselineVersion !== current) {
       throw err(
         409,
@@ -383,58 +451,132 @@ export class FakeSchedule implements ScheduleClient {
         'The baseline was changed by someone else after you opened the schedule.',
       );
     }
-    const tasks = this.tasksOf(input.projectId);
-    const refuse = (message: string) => {
-      throw err(409, SCHEDULE_ERROR_CODES.baselineRefused, message);
-    };
-    if (tasks.length === 0) refuse('Add tasks before setting a baseline.');
-    const reason = input.reason?.trim() || null;
-    if (current > 0 && !reason) refuse('Say why the schedule is re-baselined.');
-    const version = current + 1;
-    const stamp = nextStamp();
-    for (const t of tasks) {
-      if (current > 0) {
-        const next = rebaselinedDates(t);
-        if (next.plannedFinish !== t.plannedFinish) {
-          t.updates.push({
-            id: this.id('upd'),
-            kind: 'baseline',
-            at: stamp,
-            byName: this.me(),
-            percentBefore: t.percentComplete,
-            percentAfter: t.percentComplete,
-            forecastBefore: t.forecastFinish,
-            forecastAfter: t.forecastFinish,
-            plannedFinishBefore: t.plannedFinish,
-            plannedFinishAfter: next.plannedFinish,
-            actualStart: t.actualStart,
-            actualFinish: t.actualFinish,
-            delayReason: null,
-            delayNote: null,
-            note: reason,
-          });
-        }
-        t.plannedStart = next.plannedStart;
-        t.plannedFinish = next.plannedFinish;
-        if (t.forecastFinish <= t.plannedFinish) {
-          t.delayReason = null;
-          t.delayNote = null;
-        }
-      }
-      t.baselineVersion = version;
-      t.updatedAt = nextStamp();
+    if (this.pendingOf(input.projectId)) {
+      throw err(409, SCHEDULE_ERROR_CODES.baselineRefused, 'A baseline is already waiting.');
     }
-    this.baselines.push({
+    if (this.tasksOf(input.projectId).length === 0) {
+      this.refuseBaseline('Add tasks to the schedule before proposing a baseline.');
+    }
+    const reason = input.reason?.trim() || null;
+    if (current > 0 && !reason) this.refuseBaseline('Say why the schedule is re-baselined.');
+    this.proposals.push({
+      id: this.id('prop'),
       projectId: input.projectId,
-      version,
+      baseVersion: current,
       reason,
-      setByName: this.me(),
-      setAt: stamp,
-      taskCount: tasks.length,
-      scheduleFinish: tasks.reduce((a, t) => (t.plannedFinish > a ? t.plannedFinish : a), ''),
+      proposedById: this.myId(),
+      proposedByName: this.me(),
+      proposedAt: nextStamp(),
+      status: 'pending',
+      decidedByName: null,
+      decidedAt: null,
+      decisionNote: null,
     });
     return this.view(input.projectId);
   });
+
+  rejectBaseline = vi.fn(
+    async (id: string, input: RejectBaselineRequest): Promise<ScheduleView> => {
+      this.need('approve');
+      const p = this.proposal(id);
+      if (p.status !== 'pending') {
+        this.refuseBaseline('This proposal has already been decided or withdrawn.');
+      }
+      if (p.proposedById === this.myId()) {
+        throw err(403, 'FORBIDDEN', 'You proposed this baseline, so someone else must decide it.');
+      }
+      const reason = input.reason?.trim();
+      if (!reason) throw err(400, 'VALIDATION', 'Say why it is sent back.');
+      p.status = 'rejected';
+      p.decidedByName = this.me();
+      p.decidedAt = nextStamp();
+      p.decisionNote = reason;
+      return this.view(p.projectId);
+    },
+  );
+
+  withdrawBaseline = vi.fn(async (id: string): Promise<ScheduleView> => {
+    this.need('create', 'schedule_baseline');
+    const p = this.proposal(id);
+    if (p.proposedById !== this.myId()) {
+      throw err(403, 'FORBIDDEN', 'Only the person who proposed this baseline can withdraw it.');
+    }
+    if (p.status !== 'pending') {
+      this.refuseBaseline('This proposal has already been decided or withdrawn.');
+    }
+    p.status = 'withdrawn';
+    p.decidedByName = this.me();
+    p.decidedAt = nextStamp();
+    return this.view(p.projectId);
+  });
+
+  approveBaseline = vi.fn(
+    async (id: string, input: ApproveBaselineRequest = {}): Promise<ScheduleView> => {
+      this.need('approve');
+      const p = this.proposal(id);
+      const projectId = p.projectId;
+      this.unlocked(projectId);
+      if (p.status !== 'pending') {
+        this.refuseBaseline('This proposal has already been decided or withdrawn.');
+      }
+      if (p.proposedById === this.myId()) {
+        throw err(403, 'FORBIDDEN', 'You proposed this baseline, so someone else must approve it.');
+      }
+      const current = this.currentVersion(projectId);
+      const tasks = this.tasksOf(projectId);
+      if (tasks.length === 0) this.refuseBaseline('The schedule has no tasks to baseline.');
+      const reason = p.reason;
+      const version = current + 1;
+      const stamp = nextStamp();
+      for (const t of tasks) {
+        if (current > 0) {
+          const next = rebaselinedDates(t);
+          if (next.plannedFinish !== t.plannedFinish) {
+            t.updates.push({
+              id: this.id('upd'),
+              kind: 'baseline',
+              at: stamp,
+              byName: this.me(),
+              percentBefore: t.percentComplete,
+              percentAfter: t.percentComplete,
+              forecastBefore: t.forecastFinish,
+              forecastAfter: t.forecastFinish,
+              plannedFinishBefore: t.plannedFinish,
+              plannedFinishAfter: next.plannedFinish,
+              actualStart: t.actualStart,
+              actualFinish: t.actualFinish,
+              delayReason: null,
+              delayNote: null,
+              note: reason,
+            });
+          }
+          t.plannedStart = next.plannedStart;
+          t.plannedFinish = next.plannedFinish;
+          if (t.forecastFinish <= t.plannedFinish) {
+            t.delayReason = null;
+            t.delayNote = null;
+          }
+        }
+        t.baselineVersion = version;
+        t.updatedAt = nextStamp();
+      }
+      this.baselines.push({
+        projectId,
+        version,
+        reason,
+        setByName: this.me(),
+        proposedByName: p.proposedByName,
+        setAt: stamp,
+        taskCount: tasks.length,
+        scheduleFinish: tasks.reduce((a, t) => (t.plannedFinish > a ? t.plannedFinish : a), ''),
+      });
+      p.status = 'approved';
+      p.decidedByName = this.me();
+      p.decidedAt = stamp;
+      p.decisionNote = input.note?.trim() || null;
+      return this.view(projectId);
+    },
+  );
 
   createTask = vi.fn(async (input: CreateScheduleTaskRequest): Promise<ScheduleTaskView> => {
     this.need('create');

@@ -1,5 +1,8 @@
 import {
+  type ApproveBaselineRequest,
   type CreateScheduleTaskRequest,
+  type ProposeBaselineRequest,
+  type RejectBaselineRequest,
   type RecordProgressRequest,
   type ScheduleAlertRow,
   type ScheduleSettings,
@@ -8,7 +11,6 @@ import {
   type ScheduleTaskView,
   type ScheduleUpdateView,
   type ScheduleView,
-  type SetBaselineRequest,
   type UpdateScheduleTaskRequest,
 } from '@erp/shared';
 import { type QueryClient } from '@tanstack/react-query';
@@ -37,7 +39,10 @@ export interface ScheduleClient {
   summary(): Promise<ScheduleSummaryRow[]>;
   alerts(projectId?: string): Promise<ScheduleAlertRow[]>;
   exportCsv(projectId: string): Promise<void>;
-  setBaseline(input: SetBaselineRequest): Promise<ScheduleView>;
+  proposeBaseline(input: ProposeBaselineRequest): Promise<ScheduleView>;
+  approveBaseline(id: string, input: ApproveBaselineRequest): Promise<ScheduleView>;
+  rejectBaseline(id: string, input: RejectBaselineRequest): Promise<ScheduleView>;
+  withdrawBaseline(id: string): Promise<ScheduleView>;
   createTask(input: CreateScheduleTaskRequest): Promise<ScheduleTaskView>;
   updateTask(id: string, input: UpdateScheduleTaskRequest): Promise<ScheduleTaskView>;
   recordProgress(id: string, input: RecordProgressInput): Promise<ScheduleTaskView>;
@@ -48,6 +53,7 @@ export interface ScheduleClient {
   saveSettings(input: ScheduleSettings): Promise<ScheduleSettingsView>;
 }
 
+const proposalPath = (id: string) => `/schedule/baseline-proposals/${enc(id)}`;
 const taskPath = (id: string) => `/schedule/tasks/${enc(id)}`;
 
 export const httpScheduleClient: ScheduleClient = {
@@ -56,8 +62,30 @@ export const httpScheduleClient: ScheduleClient = {
   alerts: (projectId) =>
     apiFetch(`/schedule/alerts${query({ projectId })}`, { schema: list<ScheduleAlertRow>() }),
   exportCsv: (projectId) => downloadCsv(`/schedule/export${query({ projectId })}`, 'schedule.csv'),
-  setBaseline: (input) =>
-    apiFetch('/schedule/baseline', { method: 'POST', body: input, schema: as<ScheduleView>() }),
+  proposeBaseline: (input) =>
+    apiFetch('/schedule/baseline-proposals', {
+      method: 'POST',
+      body: input,
+      schema: as<ScheduleView>(),
+    }),
+  approveBaseline: (id, input) =>
+    apiFetch(`${proposalPath(id)}/approve`, {
+      method: 'POST',
+      body: input,
+      schema: as<ScheduleView>(),
+    }),
+  rejectBaseline: (id, input) =>
+    apiFetch(`${proposalPath(id)}/reject`, {
+      method: 'POST',
+      body: input,
+      schema: as<ScheduleView>(),
+    }),
+  withdrawBaseline: (id) =>
+    apiFetch(`${proposalPath(id)}/withdraw`, {
+      method: 'POST',
+      body: {},
+      schema: as<ScheduleView>(),
+    }),
   createTask: (input) =>
     apiFetch('/schedule/tasks', {
       method: 'POST',

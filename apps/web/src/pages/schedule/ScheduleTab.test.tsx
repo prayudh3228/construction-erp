@@ -300,54 +300,131 @@ describe('Project page: Schedule tab', () => {
     await waitFor(() => expect(fakeSchedule.exportCsv).toHaveBeenCalledWith(P_ACTIVE));
   });
 
-  it('keeps Set baseline from Planning', async () => {
+  it('gives Planning no propose button', async () => {
     await openWithTasks();
-    expect(screen.queryByRole('button', { name: 'Re-baseline' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Set baseline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Propose re-baseline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Propose baseline' })).not.toBeInTheDocument();
   });
 
-  it('lets the Director re-baseline, and asks for a reason', async () => {
-    const { user } = await openWithTasks(roleAccess('director'));
-    expect(screen.queryByRole('button', { name: 'Add task' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Re-baseline' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Re-baseline' });
-    expect(within(dialog).getByText(/move to their forecasts/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Re-baseline' }));
+  it('lets a senior planner propose a re-baseline, asking for a reason', async () => {
+    const { user } = await openWithTasks(roleAccess('senior_planner'));
+    await user.click(screen.getByRole('button', { name: 'Propose re-baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Propose re-baseline' });
+    await user.click(within(dialog).getByRole('button', { name: 'Propose re-baseline' }));
     expect(
       await within(dialog).findByText('Say why the schedule is re-baselined.'),
     ).toBeInTheDocument();
-    expect(fakeSchedule.setBaseline).not.toHaveBeenCalled();
+    expect(fakeSchedule.proposeBaseline).not.toHaveBeenCalled();
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Client changed the facade');
-    await user.click(within(dialog).getByRole('button', { name: 'Re-baseline' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Propose re-baseline' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(fakeSchedule.setBaseline).toHaveBeenCalledWith({
+    expect(fakeSchedule.proposeBaseline).toHaveBeenCalledWith({
       projectId: P_ACTIVE,
       reason: 'Client changed the facade',
       expectedBaselineVersion: 1,
     });
+    const note = await screen.findByRole('note', { name: 'Baseline proposal' });
+    expect(within(note).getByText(/Baseline B2 proposed by Test User on /)).toBeInTheDocument();
+    expect(within(note).getByText('Reason: Client changed the facade')).toBeInTheDocument();
+    expect(within(note).getByText('Waiting for the Director’s approval.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Propose re-baseline' })).not.toBeInTheDocument();
+    expect(within(note).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(note).getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
+  });
+
+  it('lets a senior planner propose a first baseline without a reason', async () => {
+    fakeSchedule.seed(P_PLANNED, {
+      name: 'Survey',
+      plannedStart: '2027-02-01',
+      plannedFinish: '2027-02-28',
+    });
+    const { user } = await openWithTasks(roleAccess('senior_planner'), P_PLANNED);
+    await user.click(screen.getByRole('button', { name: 'Propose baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Propose baseline' });
+    expect(within(dialog).queryByLabelText(/^Reason/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Propose baseline' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const note = await screen.findByRole('note', { name: 'Baseline proposal' });
+    expect(within(note).getByText(/Baseline B1 proposed by/)).toBeInTheDocument();
+  });
+
+  it('lets the proposer withdraw, then propose again', async () => {
+    fakeSchedule.seed(P_PLANNED, {
+      name: 'Survey',
+      plannedStart: '2027-02-01',
+      plannedFinish: '2027-02-28',
+    });
+    const { user } = await openWithTasks(roleAccess('project_manager'), P_PLANNED);
+    await user.click(screen.getByRole('button', { name: 'Propose baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Propose baseline' });
+    await user.click(within(dialog).getByRole('button', { name: 'Propose baseline' }));
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
+    await waitFor(() => expect(fakeSchedule.withdrawBaseline).toHaveBeenCalled());
+    expect(await screen.findByRole('button', { name: 'Propose baseline' })).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Baseline proposal' })).not.toBeInTheDocument();
+  });
+
+  it('lets the Director approve a proposal from someone else', async () => {
+    signIn(roleAccess('senior_planner'), 'Sena Planner', { id: 'user-sena' });
+    await fakeSchedule.proposeBaseline({
+      projectId: P_ACTIVE,
+      reason: 'Client changed the facade',
+      expectedBaselineVersion: 1,
+    });
+    const { user } = await openWithTasks(roleAccess('director'));
+    expect(screen.queryByRole('button', { name: 'Add task' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Propose re-baseline' })).not.toBeInTheDocument();
+    const note = await screen.findByRole('note', { name: 'Baseline proposal' });
+    expect(within(note).getByText(/Baseline B2 proposed by Sena Planner on /)).toBeInTheDocument();
+    await user.click(within(note).getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(fakeSchedule.approveBaseline).toHaveBeenCalled());
     const summary = screen.getByLabelText('Schedule summary');
     expect(await within(summary).findByText(/^B2 set .* by Test User$/)).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Baseline proposal' })).not.toBeInTheDocument();
     // The slipped handover now has its forecast as its plan.
     await waitFor(() =>
       expect(within(row('Handover to client')).getByText('On time')).toBeInTheDocument(),
     );
   });
 
-  it('lets the Director set a first baseline without a reason', async () => {
-    fakeSchedule.seed(P_PLANNED, {
-      name: 'Survey',
-      plannedStart: '2027-02-01',
-      plannedFinish: '2027-02-28',
+  it('needs a reason to send a proposal back, and then shows the note', async () => {
+    signIn(roleAccess('senior_planner'), 'Sena Planner', { id: 'user-sena' });
+    await fakeSchedule.proposeBaseline({
+      projectId: P_ACTIVE,
+      reason: 'Client changed the facade',
+      expectedBaselineVersion: 1,
     });
-    const { user } = await openWithTasks(roleAccess('director'), P_PLANNED);
-    await user.click(screen.getByRole('button', { name: 'Set baseline' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Set baseline' });
-    expect(within(dialog).getByText(/fixes the planned dates/)).toBeInTheDocument();
-    expect(within(dialog).queryByLabelText(/^Reason/)).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Set baseline' }));
+    const { user } = await openWithTasks(roleAccess('director'));
+    await user.click(await screen.findByRole('button', { name: 'Send back' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Send back baseline' });
+    await user.click(within(dialog).getByRole('button', { name: 'Send back' }));
+    expect(await within(dialog).findByText('Say why it is sent back.')).toBeInTheDocument();
+    expect(fakeSchedule.rejectBaseline).not.toHaveBeenCalled();
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Dates too tight');
+    await user.click(within(dialog).getByRole('button', { name: 'Send back' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    const summary = screen.getByLabelText('Schedule summary');
-    expect(await within(summary).findByText(/^B1 set .* by Test User$/)).toBeInTheDocument();
+    expect(fakeSchedule.rejectBaseline).toHaveBeenCalledWith(expect.any(String), {
+      reason: 'Dates too tight',
+    });
+    expect(
+      await screen.findByText('Last proposal sent back by Test User: Dates too tight'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('note', { name: 'Baseline proposal' })).not.toBeInTheDocument();
+  });
+
+  it('gives the proposer no approve button, even with approve rights', async () => {
+    const { user } = await openWithTasks({ all: true });
+    await user.click(screen.getByRole('button', { name: 'Propose re-baseline' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Propose re-baseline' });
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Own change');
+    await user.click(within(dialog).getByRole('button', { name: 'Propose re-baseline' }));
+    const note = await screen.findByRole('note', { name: 'Baseline proposal' });
+    expect(within(note).queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(within(note).queryByRole('button', { name: 'Send back' })).not.toBeInTheDocument();
+    expect(
+      within(note).getByText('You proposed this baseline, so someone else must approve it.'),
+    ).toBeInTheDocument();
+    expect(within(note).getByRole('button', { name: 'Withdraw' })).toBeInTheDocument();
   });
 
   it('is read-only for Site, who can still open the history', async () => {

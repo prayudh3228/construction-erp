@@ -4,12 +4,13 @@ Phase 9 adds a simple schedule to each project: a list of **tasks** (with a plan
 
 ## Who can do what (default roles)
 
-| Role          | Schedule                                                             |
-| ------------- | -------------------------------------------------------------------- |
-| Planning      | Add and change tasks and milestones, record progress, delete, export |
-| Director      | See, set and renew the baseline, export                              |
-| Site          | See                                                                  |
-| Everyone else | No access                                                            |
+| Role                            | Schedule                                                             |
+| ------------------------------- | -------------------------------------------------------------------- |
+| Planning                        | Add and change tasks and milestones, record progress, delete, export |
+| Senior planner, Project manager | Everything Planning does, plus propose a baseline                    |
+| Director                        | See, approve or send back a proposed baseline, export                |
+| Site                            | See                                                                  |
+| Everyone else                   | No access                                                            |
 
 People see schedules only for the projects assigned to them. An Admin can change these rights on the Roles screen.
 
@@ -21,13 +22,13 @@ Open a project and choose the **Schedule** tab. At the top:
 - **Forecast completion** is the latest finish of all tasks (actual finish, or forecast for unfinished ones).
 - **Against plan** shows how many days late or early that is.
 - **Progress** is the average percent complete, weighted by how long each task is planned to take. It shows 100% only when everything is done.
-- **Baseline** shows the baseline in force (B1, B2, ...) and who set it.
+- **Baseline** shows the baseline in force (B1, B2, ...) and who approved it and who proposed it.
 
 Below are the alerts, the task list and a timeline (planned bar in grey, actual or forecast bar in dark blue, today as a red line, milestones as diamonds).
 
 ## Adding tasks and milestones
 
-Use **Add task** (name, optional block, planned start and finish) or **Add milestone** (name and one planned date). Tasks keep the order they were added in; use the arrows to move one up or down. Until the Director sets a baseline, planned dates can be changed freely.
+Use **Add task** (name, optional block, planned start and finish) or **Add milestone** (name and one planned date). Tasks keep the order they were added in; use the arrows to move one up or down. Until a baseline is approved, planned dates can be changed freely.
 
 ## Recording progress
 
@@ -41,11 +42,13 @@ Click **Record progress** on a task (or **Record milestone** for a milestone):
 
 Every update is kept in the task's **History**, with who recorded it and when.
 
-## Baselines (Director)
+## Baselines (proposed by a senior planner or project manager, approved by the Director)
 
-**Set baseline** fixes the planned dates of all tasks, so slips show up against a fixed plan. After that, planned dates cannot be edited; Planning records forecasts and delay reasons instead. Tasks added later can be edited until the next baseline.
+A senior planner or project manager chooses **Propose baseline**. A banner then shows the proposal, and the Director chooses **Approve** or **Send back** (with a reason, which the proposer sees). Until it is decided, the proposer can **Withdraw** it. Only one proposal can wait at a time, and nobody can approve their own proposal.
 
-When the plan genuinely changes (for example revised drawings or a client change), the Director can **Re-baseline** with a reason. The planned dates of unfinished tasks move to their forecasts (a task not yet started keeps its length). Finished tasks keep their dates, so their delays stay on record. Earlier baselines are kept.
+An approved baseline fixes the planned dates of all tasks, so slips show up against a fixed plan. After that, planned dates cannot be edited; Planning records forecasts and delay reasons instead. Tasks added later can be edited until the next baseline.
+
+When the plan genuinely changes (for example revised drawings or a client change), a senior planner or project manager can **Propose re-baseline** with a reason, and the Director approves it as above. The baseline is taken from the schedule as it stands when the Director approves. The planned dates of unfinished tasks move to their forecasts (a task not yet started keeps its length). Finished tasks keep their dates, so their delays stay on record. Earlier baselines are kept.
 
 Tasks that are in a baseline, or that have progress recorded, cannot be deleted. When a project is completed its schedule is frozen.
 

@@ -13,9 +13,12 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  approveBaselineRequestSchema,
   createScheduleTaskRequestSchema,
   moveScheduleTaskRequestSchema,
+  proposeBaselineRequestSchema,
   recordProgressBodySchema,
+  rejectBaselineRequestSchema,
   type ScheduleAlertRow,
   scheduleAlertsQuerySchema,
   scheduleQuerySchema,
@@ -25,7 +28,6 @@ import {
   type ScheduleTaskView,
   type ScheduleUpdateView,
   type ScheduleView,
-  setBaselineRequestSchema,
   toCsv,
   toIsoDateInIndia,
   updateScheduleTaskRequestSchema,
@@ -89,13 +91,46 @@ export class ScheduleController {
     res.send(`${BOM}${toCsv(out.header, out.rows)}`);
   }
 
-  @Post('baseline')
+  @Post('baseline-proposals')
+  @RequirePermission('schedule_baseline', 'create')
+  @ApiOperation({ summary: 'Propose a new baseline for the Director to approve (Q11)' })
+  propose(@CurrentAuth() auth: Authenticated, @Body() body: unknown): Promise<ScheduleView> {
+    return this.schedule.proposeBaseline(auth, parseBody(proposeBaselineRequestSchema, body));
+  }
+
+  @Post('baseline-proposals/:id/approve')
   @RequirePermission('schedule', 'approve')
   @ApiOperation({
-    summary: 'Set a baseline: fixes the planned dates (a new one moves them to the forecasts)',
+    summary:
+      'Approve a proposed baseline: fixes the planned dates (a new one moves them to the forecasts)',
   })
-  baseline(@CurrentAuth() auth: Authenticated, @Body() body: unknown): Promise<ScheduleView> {
-    return this.schedule.setBaseline(auth, parseBody(setBaselineRequestSchema, body));
+  approveBaseline(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<ScheduleView> {
+    return this.schedule.approveBaseline(auth, id, parseBody(approveBaselineRequestSchema, body));
+  }
+
+  @Post('baseline-proposals/:id/reject')
+  @RequirePermission('schedule', 'approve')
+  @ApiOperation({ summary: 'Send a proposed baseline back, with the reason' })
+  rejectBaseline(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<ScheduleView> {
+    return this.schedule.rejectBaseline(auth, id, parseBody(rejectBaselineRequestSchema, body));
+  }
+
+  @Post('baseline-proposals/:id/withdraw')
+  @RequirePermission('schedule_baseline', 'create')
+  @ApiOperation({ summary: 'Withdraw your own proposed baseline' })
+  withdrawBaseline(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+  ): Promise<ScheduleView> {
+    return this.schedule.withdrawBaseline(auth, id);
   }
 
   @Post('tasks')

@@ -43,9 +43,10 @@ const plus = (iso: string, days: number) =>
   new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
- * Planning builds a schedule for a started project and records a delay with its reason; the
- * Director sets the baseline and sees the project on the all-projects schedule page. Against the
- * real API, with its own project code per run.
+ * A senior planner builds a schedule for a started project (they create it, so it is assigned to
+ * them), records a delay with its reason and proposes the baseline; the Director approves it and
+ * sees the project on the all-projects schedule page. Against the real API, with its own project
+ * code per run.
  */
 test.describe.serial('schedule and completion tracking against the real API', () => {
   const stamp = Date.now().toString(36).toUpperCase();
@@ -53,8 +54,10 @@ test.describe.serial('schedule and completion tracking against the real API', ()
   const today = indiaToday();
   let projectUrl = '';
 
-  test('Planning adds a task and a milestone and records a delay', async ({ browser }) => {
-    const planning = await demoPage(browser, 'demo.planning', 'Demo Planning');
+  test('the senior planner adds a task and a milestone and records a delay', async ({
+    browser,
+  }) => {
+    const planning = await demoPage(browser, 'demo.seniorplanner', 'Demo Senior Planner');
     const director = await demoPage(browser, 'demo.director', 'Demo Director');
     const made = await planning.request.post('/api/projects', {
       headers: { 'x-erp-client': 'web' },
@@ -105,17 +108,31 @@ test.describe.serial('schedule and completion tracking against the real API', ()
     await expect(planning.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 });
     await shot(planning, 'phase-09-schedule', true);
     await expectNoA11yViolations(planning);
-    await expect(planning.getByRole('button', { name: 'Set baseline' })).toHaveCount(0);
+    await expect(planning.getByRole('button', { name: 'Propose baseline' })).toBeVisible();
   });
 
-  test('the Director sets the baseline and sees the project on the schedules page', async ({
+  test('the senior planner proposes the baseline and the Director approves it', async ({
     browser,
   }) => {
+    const planner = await demoPage(browser, 'demo.seniorplanner', 'Demo Senior Planner');
+    await planner.goto(`${projectUrl}?tab=schedule`);
+    await planner.getByRole('button', { name: 'Propose baseline' }).click();
+    await planner.getByRole('dialog').getByRole('button', { name: 'Propose baseline' }).click();
+    const proposal = planner.getByRole('note', { name: 'Baseline proposal' });
+    await expect(proposal.getByText(/Baseline B1 proposed by Demo Senior Planner/)).toBeVisible(
+      SLOW,
+    );
+    await expect(proposal.getByRole('button', { name: 'Approve' })).toHaveCount(0);
+
     const director = await demoPage(browser, 'demo.director', 'Demo Director');
     await director.goto(`${projectUrl}?tab=schedule`);
-    await director.getByRole('button', { name: 'Set baseline' }).click();
-    await director.getByRole('dialog').getByRole('button', { name: 'Set baseline' }).click();
-    await expect(director.getByRole('button', { name: 'Re-baseline' })).toBeVisible(SLOW);
+    await expect(director.getByRole('button', { name: 'Propose baseline' })).toHaveCount(0);
+    await director
+      .getByRole('note', { name: 'Baseline proposal' })
+      .getByRole('button', { name: 'Approve' })
+      .click();
+    await expect(director.getByRole('button', { name: 'Propose re-baseline' })).toHaveCount(0);
+    await expect(director.getByText(/B1 set .* by Demo Director/)).toBeVisible(SLOW);
     await expect(director.getByText(/B1/).first()).toBeVisible();
 
     await director.goto('/schedules');

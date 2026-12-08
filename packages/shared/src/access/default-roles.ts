@@ -18,6 +18,8 @@ export const SYSTEM_ROLE_KEYS = [
   'purchase',
   'stores',
   'planning',
+  'senior_planner',
+  'project_manager',
   'site',
   'sales',
 ] as const;
@@ -65,6 +67,23 @@ const BUSINESS_MODULES = MODULES.filter((m) => m.department !== 'admin').map((m)
 
 function everyBusinessModule(letters: string): Partial<Record<ModuleKey, string>> {
   return Object.fromEntries(BUSINESS_MODULES.map((k) => [k, letters]));
+}
+
+/** Planning's defaults, which the Senior planner and Project manager roles build on. */
+function planningGrants(): Grants {
+  return parse({
+    projects: 'vcex',
+    cost_codes: 'vcedx',
+    documents: 'vcedx',
+    estimates: 'vcedx',
+    tender_pricing: 'vcex',
+    schedule: 'vcedx',
+    schedule_baseline: 'v',
+    indents: 'va',
+    site_reports: 'vx',
+    quality: 'v',
+    safety: 'v',
+  });
 }
 
 export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
@@ -176,18 +195,27 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'Project setup, documents, estimates, budgets, tender pricing and schedules. Approves indents against budget.',
     allProjects: false,
     requiresMfa: false,
-    grants: parse({
-      projects: 'vcex',
-      cost_codes: 'vcedx',
-      documents: 'vcedx',
-      estimates: 'vcedx',
-      tender_pricing: 'vcex',
-      schedule: 'vcedx',
-      indents: 'va',
-      site_reports: 'vx',
-      quality: 'v',
-      safety: 'v',
-    }),
+    grants: planningGrants(),
+  },
+  {
+    key: 'senior_planner',
+    name: 'Senior planner',
+    description: 'Planning, plus proposing schedule baselines for the Director to approve.',
+    allProjects: false,
+    requiresMfa: false,
+    grants: { ...planningGrants(), ...parse({ schedule_baseline: 'vc' }) },
+  },
+  {
+    key: 'project_manager',
+    name: 'Project manager',
+    description:
+      'Runs assigned projects: Planning, plus proposing schedule baselines and reading site stock, hire and attendance.',
+    allProjects: false,
+    requiresMfa: false,
+    grants: {
+      ...planningGrants(),
+      ...parse({ schedule_baseline: 'vc', stock: 'v', hire: 'v', attendance: 'v' }),
+    },
   },
   {
     key: 'site',

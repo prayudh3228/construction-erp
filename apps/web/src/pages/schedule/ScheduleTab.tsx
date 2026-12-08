@@ -1,4 +1,4 @@
-import { type ScheduleTaskKind, type ScheduleTaskView } from '@erp/shared';
+import { type ScheduleTaskKind, type ScheduleTaskView, formatDate } from '@erp/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Flag, Lock, Plus, ShieldAlert, Diamond } from 'lucide-react';
 import { useState } from 'react';
@@ -9,7 +9,7 @@ import { toast } from '@/components/ui/toaster';
 import { invalidateSchedule, scheduleClient, scheduleKeys } from '@/data/schedule';
 import { ConfirmDialog, StaleNotice } from '../projects/common';
 import { ErrorList } from '../settings/shared';
-import { BaselineDialog } from './BaselineDialog';
+import { BaselineDialog, SendBackDialog } from './BaselineDialog';
 import { HistoryDialog } from './HistoryDialog';
 import { ProgressDialog } from './ProgressDialog';
 import { AlertsPanel, CompletionCards } from './SchedulePanels';
@@ -21,7 +21,8 @@ import { isScheduleStale } from './common';
 type Dialog =
   | { kind: 'task'; task?: ScheduleTaskView; taskKind?: ScheduleTaskKind }
   | { kind: 'progress' | 'history' | 'delete'; task: ScheduleTaskView }
-  | { kind: 'baseline' };
+  | { kind: 'baseline' }
+  | { kind: 'sendBack'; proposalId: string };
 
 /** A project's schedule: completion picture, alerts, tasks and milestones, and the timeline. */
 export function ScheduleTab({ projectId }: { projectId: string }) {
@@ -29,6 +30,7 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
   const can = (a: 'view' | 'create' | 'edit' | 'delete' | 'export' | 'approve') =>
     session?.can('schedule', a) ?? false;
+  const canPropose = session?.can('schedule_baseline', 'create') ?? false;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -65,7 +67,8 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
   const canCreate = can('create') && !locked;
   const canEdit = can('edit') && !locked;
   const canDelete = can('delete') && !locked;
-  const canBaseline = can('approve') && !locked && view.tasks.length > 0;
+  const pending = view.pendingBaseline;
+  const canBaseline = canPropose && !locked && view.tasks.length > 0 && !pending;
   const close = () => setDialog(null);
 
   const act = async (run: () => Promise<unknown>, done?: string) => {
@@ -114,7 +117,7 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
         {canBaseline && (
           <Button variant="outline" onClick={() => setDialog({ kind: 'baseline' })}>
             <Flag aria-hidden />
-            {view.baseline ? 'Re-baseline' : 'Set baseline'}
+            {view.baseline ? 'Propose re-baseline' : 'Propose baseline'}
           </Button>
         )}
         {can('export') && (
@@ -134,6 +137,66 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
         <ErrorList error={actionError} />
       )}
 
+      {pending && (
+        <div
+          role="note"
+          aria-label="Baseline proposal"
+          className="space-y-2 rounded-md border border-border bg-surface-muted p-3 text-sm"
+        >
+          <p className="font-medium">
+            Baseline B{pending.version} proposed by {pending.proposedByName} on{' '}
+            {formatDate(pending.proposedAt.slice(0, 10))}
+          </p>
+          {pending.reason && <p>Reason: {pending.reason}</p>}
+          {pending.mayApprove ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                loading={busy}
+                onClick={() =>
+                  void act(
+                    () => scheduleClient().approveBaseline(pending.id, {}),
+                    `Baseline B${pending.version} approved.`,
+                  )
+                }
+              >
+                Approve
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setDialog({ kind: 'sendBack', proposalId: pending.id })}
+              >
+                Send back
+              </Button>
+            </div>
+          ) : (
+            <>
+              <p className="text-muted-foreground">
+                {pending.refusal ?? 'Waiting for the Director’s approval.'}
+              </p>
+              {pending.mayWithdraw && (
+                <Button
+                  variant="outline"
+                  loading={busy}
+                  onClick={() =>
+                    void act(
+                      () => scheduleClient().withdrawBaseline(pending.id),
+                      'Proposal withdrawn.',
+                    )
+                  }
+                >
+                  Withdraw
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {!pending && view.lastRejection && (
+        <p role="note" className="text-sm text-muted-foreground">
+          Last proposal sent back by {view.lastRejection.decidedByName}: {view.lastRejection.reason}
+        </p>
+      )}
+
       <AlertsPanel view={view} />
 
       {view.tasks.length === 0 ? (
@@ -141,7 +204,7 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
           title="No tasks yet"
           description={
             canCreate
-              ? 'Add the tasks and milestones of this project, then ask the Director to set the baseline.'
+              ? 'Add the tasks and milestones of this project, then propose the baseline for the Director to approve.'
               : 'No schedule has been prepared for this project.'
           }
         />
@@ -177,6 +240,9 @@ export function ScheduleTab({ projectId }: { projectId: string }) {
       )}
       {dialog?.kind === 'history' && <HistoryDialog task={dialog.task} onClose={close} />}
       {dialog?.kind === 'baseline' && <BaselineDialog view={view} onClose={close} />}
+      {dialog?.kind === 'sendBack' && (
+        <SendBackDialog proposalId={dialog.proposalId} onClose={close} />
+      )}
       {dialog?.kind === 'delete' && (
         <ConfirmDialog
           title={`Delete ${dialog.task.name}?`}
