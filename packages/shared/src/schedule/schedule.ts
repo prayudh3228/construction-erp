@@ -432,7 +432,13 @@ export function applyProgress(
     if (next.actualFinish !== null && next.percentComplete < 100) {
       problems.push('A finished task is 100% done; clear the actual finish to reopen it.');
     }
-    if (next.actualFinish === null && next.percentComplete === 100) {
+    if (
+      task.actualFinish !== null &&
+      next.actualFinish === null &&
+      change.percentComplete === undefined
+    ) {
+      problems.push('percentComplete: Enter the percent complete (below 100) to reopen the task.');
+    } else if (next.actualFinish === null && next.percentComplete === 100) {
       problems.push('actualFinish: Enter the actual finish date to mark it 100% done.');
     }
     if (next.actualStart === null && (next.percentComplete > 0 || next.actualFinish !== null)) {
@@ -448,7 +454,9 @@ export function applyProgress(
   if (next.actualStart && next.actualFinish && next.actualFinish < next.actualStart) {
     problems.push('actualFinish: The actual finish cannot be before the actual start.');
   }
-  const startedNow = next.actualStart !== null && next.actualStart !== task.actualStart;
+  // A milestone (say, the contract signed) can be reached before the work starts.
+  const startedNow =
+    task.kind === 'task' && next.actualStart !== null && next.actualStart !== task.actualStart;
   if (startedNow && ctx.projectActualStart === null) {
     problems.push('Record progress once the Director has started the project.');
   } else if (

@@ -614,6 +614,58 @@ describe('baselines', () => {
     });
   });
 
+  it('fixes the plan as it stands at the first baseline, keeping a recorded delay', async () => {
+    const planning = await makeUser('planning');
+    const director = await makeUser('director');
+    const p = await newProject(planning);
+    const t = await addTask(planning, p.id, {
+      name: 'Raft',
+      plannedStart: '2026-12-08',
+      plannedFinish: '2026-12-20',
+    });
+    // Forecasts can move while the project is planned.
+    await as(planning)
+      .post(`/schedule/tasks/${t.id}/progress`, {
+        forecastFinish: '2026-12-26',
+        delayReason: 'Statutory approval pending',
+        expectedUpdatedAt: t.updatedAt,
+      })
+      .expect(201);
+    const b1 = await as(director)
+      .post('/schedule/baseline', { projectId: p.id, expectedBaselineVersion: 0 })
+      .expect(201);
+    expect(b1.body.tasks[0]).toMatchObject({
+      plannedFinish: '2026-12-20',
+      forecastFinish: '2026-12-26',
+      delayDays: 6,
+      delayReason: 'Statutory approval pending',
+      baselineVersion: 1,
+    });
+    expect(b1.body.baseline.scheduleFinish).toBe('2026-12-20');
+  });
+
+  it('still edits a task whose block was switched off later', async () => {
+    const planning = await makeUser('planning');
+    const p = await newProject(planning);
+    const block = await as(planning)
+      .post(`/projects/${p.id}/blocks`, { code: 'T1', name: 'Tower 1', kind: 'tower' })
+      .expect(201);
+    const t = await addTask(planning, p.id, {
+      name: 'Raft',
+      blockId: block.body.id,
+      plannedStart: '2026-12-08',
+      plannedFinish: '2026-12-20',
+    });
+    await prisma.projectBlock.update({ where: { id: block.body.id }, data: { active: false } });
+    await as(planning)
+      .patch(`/schedule/tasks/${t.id}`, {
+        name: 'Raft, tower 1',
+        blockId: block.body.id,
+        expectedUpdatedAt: t.updatedAt,
+      })
+      .expect(200);
+  });
+
   it('keeps history and baselines append-only and the delay rule in the database', async () => {
     const planning = await makeUser('planning');
     const director = await makeUser('director');

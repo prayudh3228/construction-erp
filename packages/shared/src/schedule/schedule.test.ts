@@ -468,6 +468,28 @@ describe('recording progress', () => {
     ).toEqual([]);
   });
 
+  it('asks for a percent below 100 to reopen a finished task', () => {
+    const done = {
+      actualStart: '2026-12-01',
+      actualFinish: '2026-12-07',
+      forecastFinish: '2026-12-07',
+      percentComplete: 100,
+    };
+    expect(
+      run({ actualFinish: null, forecastFinish: '2026-12-09', note: 'Snag' }, done).problems,
+    ).toEqual(['percentComplete: Enter the percent complete (below 100) to reopen the task.']);
+  });
+
+  it('lets a milestone be reached before the project starts', () => {
+    const m = { ...milestone('2026-12-10'), delayReason: null, delayNote: null };
+    const r = applyProgress(
+      m,
+      { actualFinish: '2026-12-01' },
+      { ...ctx, projectActualStart: null },
+    );
+    expect(r.problems).toEqual([]);
+  });
+
   it('treats a milestone as reached or not, on one date', () => {
     const m = { ...milestone('2026-12-10'), delayReason: null, delayNote: null };
     const r = applyProgress(m, { actualFinish: '2026-12-08' }, ctx);

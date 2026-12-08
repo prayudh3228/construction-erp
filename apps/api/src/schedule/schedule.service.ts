@@ -559,7 +559,9 @@ export class ScheduleService {
       }
       const problems = plannedDateProblems(d.kind, plannedStart, plannedFinish);
       if (problems.length) throw invalid(problems);
-      if (req.blockId) await this.checkBlock(tx, project.id, req.blockId);
+      if (req.blockId && req.blockId !== task.blockId) {
+        await this.checkBlock(tx, project.id, req.blockId);
+      }
 
       let forecastFinish = d.forecastFinish;
       let delayReason = task.delayReason;
@@ -829,7 +831,11 @@ export class ScheduleService {
       let finish: IsoDate | null = null;
       for (const r of rows) {
         const d = datesOf(r);
-        const next = rebaselinedDates(d);
+        // The first baseline fixes the plan as it stands; later ones move it to the forecasts.
+        const next =
+          current === 0
+            ? { plannedStart: d.plannedStart, plannedFinish: d.plannedFinish }
+            : rebaselinedDates(d);
         if (finish === null || next.plannedFinish > finish) finish = next.plannedFinish;
         const moved =
           next.plannedFinish !== d.plannedFinish || next.plannedStart !== d.plannedStart;
@@ -840,7 +846,7 @@ export class ScheduleService {
             plannedStart: dateOf(next.plannedStart),
             plannedFinish: dateOf(next.plannedFinish),
             baselineVersion: version,
-            ...(done ? {} : { delayReason: null, delayNote: null }),
+            ...(done || current === 0 ? {} : { delayReason: null, delayNote: null }),
             updatedAt: this.stamp(r),
           },
         });
