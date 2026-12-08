@@ -361,7 +361,10 @@ describe('budget check and approval', () => {
     });
     expect(submitted.number).toBe(`IND/${p.code}/2026-27/0001`);
     const audit = await lastAudit('indent.submitted');
-    expect(audit?.details).toMatchObject({ overBudget: false, steps: [['planning', 'director']] });
+    expect(audit?.details).toMatchObject({
+      overBudget: false,
+      steps: [['planning', 'senior_planner', 'project_manager', 'director']],
+    });
 
     // Lines are locked now, also in the database.
     const d = await detail(t.planning, draft.id);
@@ -369,7 +372,7 @@ describe('budget check and approval', () => {
       amount: '40000000',
       routeAmount: '40000000',
       topApproverForBudget: false,
-      nextRoleNames: ['Planning', 'Director'],
+      nextRoleNames: ['Planning', 'Senior planner', 'Project manager', 'Director'],
       mayApprove: true,
       mayDecide: true,
     });
@@ -431,7 +434,7 @@ describe('budget check and approval', () => {
     const view = await detail(t.planning, submitted.id);
     expect(view.approval).toMatchObject({
       amount: '385000',
-      routeAmount: String(50_000_000n + 1n),
+      routeAmount: String(250_000_000n + 1n),
       topApproverForBudget: true,
       nextRoleNames: ['Director'],
       mayApprove: false,
@@ -446,6 +449,70 @@ describe('budget check and approval', () => {
     await as(t.director)
       .post(`/indents/${draft.id}/approve`, { expectedUpdatedAt: view.updatedAt })
       .expect(201);
+  });
+
+  it('senior planners and project managers approve within their limits (Q12)', async () => {
+    const t = await team();
+    const senior = await makeUser('senior_planner');
+    const pm = await makeUser('project_manager');
+    const p = await newProject(t.planning, [t.site, senior, pm]);
+    await baseline(t, p.id, { '03.01': '500000000' });
+    // ₹8,00,000: over Planning's ₹5 lakh, inside the Senior planner's ₹10 lakh.
+    const eight = await draftIndent(t.site, p.id, [
+      { code: '03.01', quantity: '1', rate: '80000000' },
+    ]);
+    await submit(t.site, eight.id, 201);
+    const d8 = await detail(senior, eight.id);
+    expect(d8.approval).toMatchObject({
+      nextRoleNames: ['Senior planner', 'Project manager', 'Director'],
+      mayApprove: true,
+    });
+    await as(t.planning)
+      .post(`/indents/${eight.id}/approve`, { expectedUpdatedAt: d8.updatedAt })
+      .expect(403);
+    await as(senior)
+      .post(`/indents/${eight.id}/approve`, { expectedUpdatedAt: d8.updatedAt })
+      .expect(201);
+    // ₹20,00,000: only the Project manager or the Director.
+    const twenty = await draftIndent(t.site, p.id, [
+      { code: '03.01', quantity: '1', rate: '200000000' },
+    ]);
+    await submit(t.site, twenty.id, 201);
+    const d20 = await detail(pm, twenty.id);
+    expect(d20.approval.nextRoleNames).toEqual(['Project manager', 'Director']);
+    await as(senior)
+      .post(`/indents/${twenty.id}/approve`, { expectedUpdatedAt: d20.updatedAt })
+      .expect(403);
+    const ok = await as(pm)
+      .post(`/indents/${twenty.id}/approve`, { expectedUpdatedAt: d20.updatedAt })
+      .expect(201);
+    expect(ok.body.status).toBe('approved');
+    // ₹25,00,000 is inside the Project manager's limit, but only ₹22 lakh of the ₹50 lakh
+    // budget is left, so it goes to the Director.
+    const over = await draftIndent(t.site, p.id, [
+      { code: '03.01', quantity: '1', rate: '250000000' },
+    ]);
+    await submit(t.site, over.id, 201, 'Extra floor');
+    expect((await detail(pm, over.id)).approval).toMatchObject({
+      nextRoleNames: ['Director'],
+      topApproverForBudget: true,
+      mayApprove: false,
+    });
+  });
+
+  it('lists the material list for anyone who can see indents', async () => {
+    const t = await team();
+    const hr = await makeUser('hr');
+    const res = await as(t.site).get('/materials').expect(200);
+    expect(res.body.length).toBeGreaterThan(20);
+    expect(res.body).toContainEqual(
+      expect.objectContaining({
+        name: 'Cement OPC 53 grade',
+        unit: 'bag',
+        category: 'Cement and concrete',
+      }),
+    );
+    await as(hr).get('/materials').expect(403);
   });
 
   it('follows the over-budget setting: warn keeps the normal route, block refuses', async () => {

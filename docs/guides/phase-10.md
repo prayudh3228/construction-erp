@@ -12,13 +12,13 @@ An **indent** is a request for material for one project. The site engineer (or S
 | Director                                  | See, approve any amount, return, reject, cancel, export             |
 | Everyone else                             | No access                                                           |
 
-People see indents only for the projects assigned to them. An Admin can change these rights on the Roles screen and the approval amounts in Admin > Settings > Approval limits.
+People see indents only for the projects assigned to them. The demo approval limits are Planning up to ₹5,00,000, Senior planner up to ₹10,00,000, Project manager up to ₹25,00,000, and the Director for any amount; a higher level may also approve smaller amounts. An Admin can change these rights on the Roles screen and the approval amounts in Admin > Settings > Approval limits.
 
 ## Raising an indent
 
 1. Open **Purchase > Indents** (or the **Indents** card on the Purchase page) and choose **New indent**.
 2. Pick the project, optionally the block (tower, wing or phase), the date the material is **required by**, the priority (Normal or Urgent) and what it is for. Choose **Start indent**.
-3. On the indent page choose **Add line** for each material: description, cost code, unit, quantity (up to three decimals) and the **estimated rate** per unit. The amount is quantity times rate, rounded to the paisa.
+3. On the indent page choose **Add line** for each material: the material, cost code, unit, quantity (up to three decimals) and the **estimated rate** per unit. Start typing in **Material** to pick from the material list; picking one fills its unit. Something not on the list can still be typed in. The amount is quantity times rate, rounded to the paisa.
 4. The **Ready to submit** box lists anything still missing (a cost code, a rate, a past required-by date).
 5. Choose **Submit**. The indent gets its number, for example `IND/PRJ-001/2026-27/0004`, and goes for approval.
 

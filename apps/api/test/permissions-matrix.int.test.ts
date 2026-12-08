@@ -316,6 +316,7 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'DELETE /api/indents/:id': 'indents:create',
   'GET /api/admin/settings/purchase': 'settings:view',
   'PUT /api/admin/settings/purchase': 'settings:edit',
+  'GET /api/materials': 'indents:view',
   'GET /api/parties': 'parties:view',
   'GET /api/parties/export': 'parties:export',
   'POST /api/parties/check': 'parties:view',

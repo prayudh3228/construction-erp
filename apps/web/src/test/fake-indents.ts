@@ -29,7 +29,7 @@ import {
   toIsoDateInIndia,
   toPaiseString,
 } from '@erp/shared';
-import { DEMO_ACCOUNTS, DEMO_INDENTS } from '@erp/shared/demo';
+import { DEMO_ACCOUNTS, DEMO_INDENTS, DEMO_MATERIALS } from '@erp/shared/demo';
 import { vi } from 'vitest';
 import { ApiRequestError } from '@/api/client';
 import { setProjectsSource } from '@/data/projects';
@@ -787,6 +787,14 @@ export class FakeIndents implements IndentsClient {
     this.settings = parsed.data;
     this.settingsChanged = { at: nextStamp(), by: this.me()?.displayName ?? 'Test User' };
     return this.settingsView();
+  });
+
+  listMaterials = vi.fn(async () => {
+    const access = this.me()?.access;
+    if (!access || !can(access, 'indents', 'view')) {
+      throw err(403, 'FORBIDDEN', 'You do not have permission to do that.');
+    }
+    return DEMO_MATERIALS.map((m, i) => ({ id: `material-${i + 1}`, ...m }));
   });
 }
 

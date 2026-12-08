@@ -1,6 +1,7 @@
 import {
   type IndentDetail,
   type IndentLineView,
+  findMaterial,
   fromPaiseString,
   indentLineInputSchema,
   rupees,
@@ -8,7 +9,7 @@ import {
   toRupeeString,
 } from '@erp/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -20,7 +21,12 @@ import {
 import { FormField } from '@/components/ui/form-field';
 import { Input, NativeSelect } from '@/components/ui/input';
 import { toast } from '@/components/ui/toaster';
-import { invalidateIndents, useAddIndentLines, useUpdateIndentLine } from '@/data/indents';
+import {
+  invalidateIndents,
+  useAddIndentLines,
+  useMaterials,
+  useUpdateIndentLine,
+} from '@/data/indents';
 import { projectMasterClient, projectMasterKeys } from '@/data/project-master';
 import { quantityShown } from '../documents/common';
 import { StaleNotice, Textarea } from '../projects/common';
@@ -48,6 +54,15 @@ export function IndentLineDialog({
   const [rate, setRate] = useState(line?.rate ? toRupeeString(fromPaiseString(line.rate)) : '');
   const [remarks, setRemarks] = useState(line?.remarks ?? '');
   const [submitted, setSubmitted] = useState(false);
+  const materialListId = useId();
+  const materials = useMaterials();
+  const picked = findMaterial(materials.data ?? [], description);
+  /** Picking a material from the list fills its unit; a typed unit can still be changed. */
+  const changeDescription = (text: string) => {
+    setDescription(text);
+    const match = findMaterial(materials.data ?? [], text);
+    if (match) setUnit(match.unit);
+  };
 
   const codes = useQuery({
     queryKey: projectMasterKeys.costCodes(indent.projectId),
@@ -126,9 +141,30 @@ export function IndentLineDialog({
             }
           }}
         >
-          <FormField label="Material" required error={shown.description}>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} />
+          <FormField
+            label="Material"
+            required
+            error={shown.description}
+            hint={
+              picked
+                ? `From the material list (${picked.category}).`
+                : 'Pick from the material list, or type a material that is not on it.'
+            }
+          >
+            <Input
+              value={description}
+              list={materialListId}
+              autoComplete="off"
+              onChange={(e) => changeDescription(e.target.value)}
+            />
           </FormField>
+          <datalist id={materialListId} data-testid="material-list">
+            {(materials.data ?? []).map((m) => (
+              <option key={m.id} value={m.name}>
+                {m.unit}, {m.category}
+              </option>
+            ))}
+          </datalist>
           <FormField
             label="Cost code"
             hint="Only codes that can be booked to are listed. Needed before the indent is submitted."

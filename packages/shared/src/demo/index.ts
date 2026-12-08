@@ -9,3 +9,4 @@ export * from './parties.js';
 export * from './documents.js';
 export * from './schedule.js';
 export * from './purchase.js';
+export * from './materials.js';

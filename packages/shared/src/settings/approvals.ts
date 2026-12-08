@@ -303,7 +303,10 @@ export const DEFAULT_APPROVAL_POLICIES: Record<string, ApprovalPolicy> = {
     mode: 'single',
     selfApproval: false,
     levels: [
+      // Q12 (Prayudh, 08-12-2026): senior planners and project managers approve indents too.
       { roleKey: 'planning', upTo: rupeesToPaise(5_00_000) },
+      { roleKey: 'senior_planner', upTo: rupeesToPaise(10_00_000) },
+      { roleKey: 'project_manager', upTo: rupeesToPaise(25_00_000) },
       { roleKey: 'director', upTo: null },
     ],
   },

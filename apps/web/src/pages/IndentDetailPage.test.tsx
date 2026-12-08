@@ -38,6 +38,8 @@ async function addLine(
   const dialog = await screen.findByRole('dialog', { name: 'Add line' });
   await user.selectOptions(await within(dialog).findByLabelText('Cost code'), v.code);
   await user.type(within(dialog).getByLabelText(/^Material/), v.material);
+  // A material from the list fills its unit; type over it.
+  await user.clear(within(dialog).getByLabelText(/^Unit/));
   await user.type(within(dialog).getByLabelText(/^Unit/), v.unit);
   await user.type(within(dialog).getByLabelText(/^Quantity/), v.qty);
   await user.type(within(dialog).getByLabelText(/^Estimated rate/), v.rate);
@@ -67,6 +69,32 @@ describe('Indent page: site engineer raises an indent', () => {
     // The footer total too.
     expect(lines().getAllByText('₹3,92,000.00')).toHaveLength(2);
     expect(screen.getByText('Nothing is missing. You can submit this indent.')).toBeInTheDocument();
+  });
+
+  it('suggests materials from the list and fills the unit of the one picked', async () => {
+    showMasterProjects();
+    signIn(roleAccess('site'), 'Site User');
+    const { user } = renderApp('/indents');
+    await startIndent(user);
+    await user.click(await screen.findByRole('button', { name: 'Add line' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add line' });
+    const list = await within(dialog).findByTestId('material-list');
+    await waitFor(() => expect(list.querySelector('option[value="River sand"]')).not.toBeNull());
+    const material = within(dialog).getByLabelText(/^Material/);
+    await user.type(material, 'river sand');
+    expect(within(dialog).getByLabelText(/^Unit/)).toHaveValue('cum');
+    expect(within(dialog).getByText('From the material list (Aggregates).')).toBeInTheDocument();
+    // Something not on the list keeps whatever unit is typed.
+    await user.clear(material);
+    await user.type(material, 'Scaffolding clamps');
+    await user.clear(within(dialog).getByLabelText(/^Unit/));
+    await user.type(within(dialog).getByLabelText(/^Unit/), 'nos');
+    expect(within(dialog).getByLabelText(/^Unit/)).toHaveValue('nos');
+    expect(
+      within(dialog).getByText(
+        'Pick from the material list, or type a material that is not on it.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('edits and removes a line, and edits the details of the draft', async () => {

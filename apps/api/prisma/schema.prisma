@@ -1093,3 +1093,18 @@ model PurchaseSettings {
 
   @@map("purchase_settings")
 }
+
+/// The material list (Q12) that indent lines are picked from. Demo list for now; the Stores
+/// phase adds codes and stock. Names are unique ignoring case (index in the migration).
+model Material {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String
+  unit      String
+  category  String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([category, name])
+  @@map("materials")
+}

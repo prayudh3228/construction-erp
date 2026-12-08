@@ -5,6 +5,7 @@ import {
   type IndentLineChangeResult,
   type IndentStatus,
   type IndentSummary,
+  type MaterialView,
   type PurchaseSettings,
   type PurchaseSettingsView,
   type UpdateIndentLineRequest,
@@ -60,6 +61,8 @@ export interface IndentsClient {
   exportCsv(filter?: IndentListFilter): Promise<void>;
   getSettings(): Promise<PurchaseSettingsView>;
   saveSettings(input: PurchaseSettings): Promise<PurchaseSettingsView>;
+  /** The material list that indent lines are picked from (Q12). */
+  listMaterials(): Promise<MaterialView[]>;
 }
 
 const path = (id: string) => `/indents/${enc(id)}`;
@@ -112,6 +115,7 @@ export const httpIndentsClient: IndentsClient = {
       body: input,
       schema: as<PurchaseSettingsView>(),
     }),
+  listMaterials: () => apiFetch('/materials', { schema: list<MaterialView>() }),
 };
 
 let indents: IndentsClient = httpIndentsClient;
@@ -126,6 +130,7 @@ export const indentKeys = {
     ['indents', 'list', filter.projectId ?? 'all', filter.status ?? 'any'] as const,
   one: (id: string) => ['indents', 'one', id] as const,
   settings: ['purchase', 'settings'] as const,
+  materials: ['purchase', 'materials'] as const,
 };
 
 /** Any indent change can move other indents' budget checks, so the lists and details refresh. */
@@ -219,5 +224,15 @@ export function useSavePurchaseSettings() {
       // The over-budget rule shown on open indents comes from this setting.
       return invalidateIndents(queryClient);
     },
+  });
+}
+
+/** The material list; it rarely changes, so it is kept for the session. */
+export function useMaterials(enabled = true) {
+  return useQuery({
+    queryKey: indentKeys.materials,
+    queryFn: () => indentsClient().listMaterials(),
+    staleTime: Infinity,
+    enabled,
   });
 }
