@@ -120,7 +120,10 @@ test.describe.serial('schedule and completion tracking against the real API', ()
 
     await director.goto('/schedules');
     await expect(director.getByRole('heading', { level: 1, name: 'Schedules' })).toBeVisible(SLOW);
+    // Earlier runs leave more projects than fit on one page: find this one.
+    await director.getByRole('searchbox').fill(code);
     await expect(director.getByRole('link', { name: `${code} schedule` })).toBeVisible(SLOW);
+    await director.getByRole('searchbox').fill('');
     await shot(director, 'phase-09-schedules-all-projects', true);
     await expectNoA11yViolations(director);
   });
