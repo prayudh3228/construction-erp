@@ -8,7 +8,7 @@ import {
 } from '@erp/shared';
 import { AuditService, diffFields } from '../audit/audit.service';
 import { type Authenticated } from '../auth/auth.service';
-import { type Tx } from '../common/db';
+import { stripUndefined, type Tx } from '../common/db';
 import { PrismaService } from '../prisma/prisma.service';
 
 type Db = Tx | PrismaService;
@@ -47,10 +47,15 @@ export class PurchaseSettingsService {
     };
   }
 
-  async update(actor: Authenticated, input: PurchaseSettings): Promise<PurchaseSettingsView> {
+  /** Saves the fields sent; the rest keep their values. */
+  async update(
+    actor: Authenticated,
+    patch: Partial<PurchaseSettings>,
+  ): Promise<PurchaseSettingsView> {
     await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM purchase_settings WHERE id = 1 FOR UPDATE`;
       const before = await purchaseSettingsOf(tx);
+      const input: PurchaseSettings = { ...before, ...stripUndefined(patch) };
       const data = { ...input, updatedById: actor.user.id, updatedByName: actor.user.displayName };
       await tx.purchaseSettings.upsert({
         where: { id: 1 },

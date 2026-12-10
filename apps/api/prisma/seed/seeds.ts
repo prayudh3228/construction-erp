@@ -6,6 +6,7 @@ import { demoEstimatesSeed } from './demo-estimates';
 import { demoScheduleSeed } from './demo-schedule';
 import { demoIndentsSeed } from './demo-indents';
 import { demoMaterialsSeed } from './demo-materials';
+import { demoPurchaseOrdersSeed } from './demo-purchase-orders';
 import { demoTwoFactorRekeySeed, demoTwoFactorSeed } from './demo-two-factor';
 import { demoPartiesSeed } from './demo-parties';
 import { demoProjectMasterSeed } from './demo-project-master';
@@ -46,4 +47,5 @@ export const seeds: Seed[] = [
   demoBaselineRolesSeed(),
   demoIndentsSeed(),
   demoMaterialsSeed(),
+  demoPurchaseOrdersSeed(),
 ];

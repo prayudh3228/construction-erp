@@ -235,15 +235,15 @@ export class PurchaseSettingsController {
 
   @Get()
   @RequirePermission('settings', 'view')
-  @ApiOperation({ summary: 'What happens to an indent over budget' })
+  @ApiOperation({ summary: 'Indent and purchase order settings (over budget, due soon, PO terms)' })
   view(): Promise<PurchaseSettingsView> {
     return this.settings.view();
   }
 
   @Put()
   @RequirePermission('settings', 'edit')
-  @ApiOperation({ summary: 'Change the purchase settings' })
+  @ApiOperation({ summary: 'Change the purchase settings (fields left out keep their values)' })
   update(@CurrentAuth() auth: Authenticated, @Body() body: unknown): Promise<PurchaseSettingsView> {
-    return this.settings.update(auth, parseBody(purchaseSettingsSchema, body));
+    return this.settings.update(auth, parseBody(purchaseSettingsSchema.partial(), body));
   }
 }
