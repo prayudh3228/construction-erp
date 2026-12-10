@@ -261,6 +261,17 @@ BEGIN
        SELECT 1 FROM "rfq_awards" a WHERE a."rfq_id" = OLD."id") THEN
     RAISE EXCEPTION 'Remove the award lines before revoking an award' USING ERRCODE = 'check_violation';
   END IF;
+  -- Lines left unawarded were freed; refuse going back to "out for quotes" if one is now on
+  -- another live RFQ (or awarded there).
+  IF OLD."status" = 'AWARDED' AND NEW."status" = 'SENT' AND EXISTS (
+       SELECT 1 FROM "rfq_lines" mine
+       JOIN "rfq_lines" l ON l."indent_line_id" = mine."indent_line_id" AND l."rfq_id" <> OLD."id"
+       JOIN "rfqs" r ON r."id" = l."rfq_id"
+       WHERE mine."rfq_id" = OLD."id"
+         AND (r."status" IN ('DRAFT', 'SENT')
+              OR (r."status" = 'AWARDED' AND EXISTS (SELECT 1 FROM "rfq_awards" a WHERE a."rfq_line_id" = l."id")))) THEN
+    RAISE EXCEPTION 'A line of this RFQ is now on another RFQ' USING ERRCODE = 'check_violation';
+  END IF;
   IF OLD."status" = 'AWARDED' AND NEW."status" = 'AWARDED' AND (
        NEW."title" <> OLD."title" OR NEW."due_date" <> OLD."due_date"
        OR NEW."terms" IS DISTINCT FROM OLD."terms"

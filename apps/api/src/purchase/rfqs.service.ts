@@ -358,8 +358,7 @@ export class RfqsService {
     const qty = new Map(lines.map((l) => [l.id, qtyOf(l.indentLine.quantity)]));
     const ordered = [...q.lines].sort(
       (a, b) =>
-        (lines.findIndex((l) => l.id === a.rfqLineId) ?? 0) -
-        (lines.findIndex((l) => l.id === b.rfqLineId) ?? 0),
+        lines.findIndex((l) => l.id === a.rfqLineId) - lines.findIndex((l) => l.id === b.rfqLineId),
     );
     return quoteCosts(
       ordered.map((ql) => ({
@@ -1330,7 +1329,8 @@ export class RfqsService {
           .find((l) => l.key === c.key)!
           .entries.find((e) => e.quotationId === q.id)!;
         const line = lines.find((l) => l.id === c.key)!;
-        const reason = entry.lowest ? c.reason?.trim() || null : c.reason!.trim();
+        // A reason is only kept for a choice that is not the lowest.
+        const reason = entry.lowest ? null : c.reason!.trim();
         await tx.rfqAward.create({
           data: {
             rfqId: id,
@@ -1404,6 +1404,28 @@ export class RfqsService {
         ['AWARDED'],
         'Only an awarded RFQ can have its award revoked.',
       );
+      // Lines left unawarded were freed; one may since be on another RFQ. Going back to "out for
+      // quotes" would put that indent line on two live RFQs, so refuse.
+      const mine = await tx.rfqLine.findMany({
+        where: { rfqId: id },
+        select: { indentLineId: true },
+      });
+      const elsewhere = await tx.rfqLine.findMany({
+        where: {
+          indentLineId: { in: mine.map((l) => l.indentLineId) },
+          rfqId: { not: id },
+          ...this.takenWhere(),
+        },
+        include: { rfq: { select: { number: true } } },
+      });
+      if (elsewhere.length) {
+        const names = [...new Set(elsewhere.map((t) => t.rfq.number ?? 'a draft RFQ'))];
+        throw apiError(
+          HttpStatus.CONFLICT,
+          RFQ_ERROR_CODES.lineTaken,
+          `Lines of this RFQ that were not awarded are now on ${names.join(', ')}. Take them off there, or cancel it, before revoking this award.`,
+        );
+      }
       const removed = await tx.rfqAward.deleteMany({ where: { rfqId: id } });
       await tx.rfq.update({
         where: { id },

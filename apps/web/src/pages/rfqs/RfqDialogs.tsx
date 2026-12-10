@@ -575,7 +575,9 @@ export function AwardDialog({ rfq, onClose }: { rfq: RfqDetail; onClose: () => v
               ...(note.trim() ? { note: note.trim() } : {}),
               lines: cmp.lines.map((l) => {
                 const q = choice[l.rfqLineId] ?? NOT_AWARDED;
-                const reason = (reasons[l.rfqLineId] ?? '').trim();
+                const chosen = l.entries.find((e) => e.quotationId === q);
+                // A reason typed for another vendor is dropped once the lowest is chosen again.
+                const reason = chosen && !chosen.lowest ? (reasons[l.rfqLineId] ?? '').trim() : '';
                 return {
                   rfqLineId: l.rfqLineId,
                   quotationId: q === NOT_AWARDED ? null : q,

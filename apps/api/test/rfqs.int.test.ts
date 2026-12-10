@@ -794,6 +794,29 @@ describe('awarding', () => {
     ).body;
     expect(avail.map((l: { indentLineId: string }) => l.indentLineId)).toEqual([ind.lineIds[1]]);
 
+    // The freed line goes on another RFQ: revoking now would put it on two live RFQs.
+    const other = (
+      await as(t.purchase)
+        .post('/rfqs', {
+          projectId: d.projectId,
+          title: 'Jointing mortar again',
+          dueDate: '2026-12-15',
+          indentLineIds: [ind.lineIds[1]],
+        })
+        .expect(201)
+    ).body as { id: string };
+    const blocked = await as(t.director)
+      .post(`/rfqs/${rfq.id}/revoke-award`, { expectedUpdatedAt: d.updatedAt, reason: 'x' })
+      .expect(409);
+    expect(blocked.body).toMatchObject({ code: 'RFQ_INDENT_LINE_TAKEN' });
+    await expect(
+      prisma.$transaction([
+        prisma.rfqAward.deleteMany({ where: { rfqId: rfq.id } }),
+        prisma.rfq.update({ where: { id: rfq.id }, data: { status: 'SENT' } }),
+      ]),
+    ).rejects.toThrow(/now on another RFQ/);
+    await as(t.purchase).delete(`/rfqs/${other.id}`).expect(204);
+
     // Revoke: back to comparing, award lines gone; a second award follows the lowest.
     const r = await as(t.director)
       .post(`/rfqs/${rfq.id}/revoke-award`, {
@@ -817,7 +840,12 @@ describe('awarding', () => {
     await as(t.director)
       .post(`/rfqs/${rfq.id}/award`, {
         expectedUpdatedAt: d.updatedAt,
-        lines: d.lines.map((l: { id: string }) => ({ rfqLineId: l.id, quotationId: qb })),
+        // A reason given for a lowest choice is not kept.
+        lines: d.lines.map((l: { id: string }) => ({
+          rfqLineId: l.id,
+          quotationId: qb,
+          reason: 'left over',
+        })),
       })
       .expect(201);
     d = await detail(t.purchase, rfq.id);
@@ -837,7 +865,7 @@ describe('awarding', () => {
 
     const csv = await as(director).get(`/rfqs/${rfq.id}/export`).expect(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    const text = csv.text.replace(/^﻿/, '');
+    const text = csv.text.replace(/^\uFEFF/, '');
     const lines = text.trim().split(/\r?\n/);
     expect(lines[0]).toBe(
       'Line,Material,Unit,Quantity,Vendor,Rate,Discount %,GST %,Net,Freight and charges share,GST,Landed cost (without GST),Landed per unit,Rank,Lowest,Award',

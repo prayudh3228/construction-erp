@@ -586,6 +586,11 @@ export class PartiesService {
           );
         }
         await tx.rfqVendor.updateMany({ where: { partyId: id }, data: { partyId: req.intoId } });
+        // Open RFQs changed, so anyone holding an older copy gets a stale-write conflict.
+        await tx.rfq.updateMany({
+          where: { id: { in: invited.map((v) => v.rfqId) }, status: { in: ['DRAFT', 'SENT'] } },
+          data: { updatedAt: new Date() },
+        });
         for (const v of invited) {
           await this.audit.record(
             {
