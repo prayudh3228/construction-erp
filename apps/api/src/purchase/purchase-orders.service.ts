@@ -128,7 +128,11 @@ const WITH_LINE = {
 } as const;
 
 export function poNotFound() {
-  return apiError(HttpStatus.NOT_FOUND, PO_ERROR_CODES.notFound, 'There is no such purchase order.');
+  return apiError(
+    HttpStatus.NOT_FOUND,
+    PO_ERROR_CODES.notFound,
+    'There is no such purchase order.',
+  );
 }
 
 function lineNotFound() {
@@ -149,7 +153,8 @@ function locked(status: PurchaseOrder['status']) {
     SUBMITTED:
       'This purchase order is waiting for approval, so it cannot change. Withdraw it first to edit it.',
     APPROVED: 'This purchase order is approved, so it cannot change. Revise it to change it.',
-    ISSUED: 'This purchase order was sent to the vendor, so it cannot change. Revise it to change it.',
+    ISSUED:
+      'This purchase order was sent to the vendor, so it cannot change. Revise it to change it.',
     CLOSED: 'This purchase order is closed, so it cannot change.',
     REJECTED: 'This purchase order was rejected, so it cannot change.',
     CANCELLED: 'This purchase order was cancelled, so it cannot change.',
@@ -157,7 +162,9 @@ function locked(status: PurchaseOrder['status']) {
   return conflict(PO_ERROR_CODES.locked, why[status]);
 }
 
-function notYours(message = 'Only the person who raised this purchase order, or Purchase, can change it.') {
+function notYours(
+  message = 'Only the person who raised this purchase order, or Purchase, can change it.',
+) {
   return apiError(HttpStatus.FORBIDDEN, PO_ERROR_CODES.notYours, message);
 }
 
@@ -260,7 +267,9 @@ export class PurchaseOrdersService {
   ) {}
 
   private label(row: Pick<Row, 'number' | 'revision' | 'project'>): string {
-    return poLabel(row.number, row.revision) ?? `Draft purchase order of project ${row.project.code}`;
+    return (
+      poLabel(row.number, row.revision) ?? `Draft purchase order of project ${row.project.code}`
+    );
   }
 
   private today(): IsoDate {
@@ -282,7 +291,12 @@ export class PurchaseOrdersService {
       blockId: row.blockId,
       blockName: row.block?.name ?? null,
       expectedDelivery: isoOf(row.expectedDelivery),
-      deliveryState: poDeliveryState(status, isoOf(row.expectedDelivery), this.today(), dueSoonDays),
+      deliveryState: poDeliveryState(
+        status,
+        isoOf(row.expectedDelivery),
+        this.today(),
+        dueSoonDays,
+      ),
       taxable: row.taxablePaise.toString(),
       tax: row.taxPaise.toString(),
       total: row.totalPaise.toString(),
@@ -310,7 +324,10 @@ export class PurchaseOrdersService {
     const settings = await purchaseSettingsOf(db);
     const count = await db.purchaseOrderLine.count({ where: { poId: row.id } });
     const next = await this.nextRolesFor([row]);
-    return { ...this.summary(row, settings.poDueSoonDays, count), nextRoleNames: next.get(row.id) ?? [] };
+    return {
+      ...this.summary(row, settings.poDueSoonDays, count),
+      nextRoleNames: next.get(row.id) ?? [],
+    };
   }
 
   /**
@@ -404,7 +421,8 @@ export class PurchaseOrdersService {
   ): string | null {
     const c = codes.get(costCodeId);
     if (!c) return `${field}: There is no such cost code in this project.`;
-    if (!c.usable) return `${field}: This cost code is a heading or switched off; use a code under it.`;
+    if (!c.usable)
+      return `${field}: This cost code is a heading or switched off; use a code under it.`;
     return null;
   }
 
@@ -674,7 +692,11 @@ export class PurchaseOrdersService {
     return out;
   }
 
-  private async problemsOf(db: Db, row: PurchaseOrder, lines: PurchaseOrderLine[]): Promise<string[]> {
+  private async problemsOf(
+    db: Db,
+    row: PurchaseOrder,
+    lines: PurchaseOrderLine[],
+  ): Promise<string[]> {
     const codes = await this.codesOf(db, row.projectId);
     const vendor = row.vendorId ? await db.party.findUnique({ where: { id: row.vendorId } }) : null;
     const versions = await this.gstVersions(db);
@@ -771,13 +793,21 @@ export class PurchaseOrdersService {
           .filter((g) => g.poId === r.id && g.round === r.round)
           .map((g) => ({ userId: g.userId, roleKey: g.roleKey })),
       });
-      if (state.status === 'pending') out.set(r.id, state.roleKeys.map((k) => names.get(k) ?? k));
+      if (state.status === 'pending')
+        out.set(
+          r.id,
+          state.roleKeys.map((k) => names.get(k) ?? k),
+        );
     }
     return out;
   }
 
-  private async partyBlocks(row: PurchaseOrder): Promise<{ vendor: PoPartyBlock | null; company: PoPartyBlock }> {
-    const v = row.vendorId ? await this.prisma.party.findUnique({ where: { id: row.vendorId } }) : null;
+  private async partyBlocks(
+    row: PurchaseOrder,
+  ): Promise<{ vendor: PoPartyBlock | null; company: PoPartyBlock }> {
+    const v = row.vendorId
+      ? await this.prisma.party.findUnique({ where: { id: row.vendorId } })
+      : null;
     const c = await this.prisma.companyProfile.findUnique({ where: { id: 1 } });
     const branding = await this.prisma.branding.findUnique({ where: { id: 1 } });
     const join = (...parts: (string | null | undefined)[]) =>
@@ -941,7 +971,10 @@ export class PurchaseOrdersService {
     });
   }
 
-  private async approvalView(auth: Authenticated, row: PurchaseOrder): Promise<PoApprovalView | null> {
+  private async approvalView(
+    auth: Authenticated,
+    row: PurchaseOrder,
+  ): Promise<PoApprovalView | null> {
     if (row.status === 'DRAFT' || !row.poDate || row.routeAmountPaise === null) return null;
     if (row.status === 'CANCELLED' && row.approvedAt === null) return null;
     const date = isoOf(row.poDate);
@@ -1148,7 +1181,8 @@ export class PurchaseOrdersService {
       const data: Prisma.PurchaseOrderUncheckedUpdateInput = {};
       const changes: { field: string; from: unknown; to: unknown }[] = [];
       const text = (
-        field: 'deliveryAddress' | 'contactName' | 'contactPhone' | 'paymentTerms' | 'terms' | 'notes',
+        field:
+          'deliveryAddress' | 'contactName' | 'contactPhone' | 'paymentTerms' | 'terms' | 'notes',
       ) => {
         const v = req[field];
         if (v !== undefined && v !== row[field]) {
@@ -1156,7 +1190,10 @@ export class PurchaseOrdersService {
           changes.push({ field, from: row[field], to: v });
         }
       };
-      if (req.expectedDelivery !== undefined && req.expectedDelivery !== isoOf(row.expectedDelivery)) {
+      if (
+        req.expectedDelivery !== undefined &&
+        req.expectedDelivery !== isoOf(row.expectedDelivery)
+      ) {
         const p = this.deliveryProblem(req.expectedDelivery);
         if (p) problems.push(p);
         data.expectedDelivery = dateOf(req.expectedDelivery);
@@ -1185,7 +1222,8 @@ export class PurchaseOrdersService {
         changes.push({ field: 'vendor', from: row.vendorId, to: req.vendorId });
         if (req.paymentTerms === undefined && !row.paymentTerms && req.vendorId) {
           const v = await tx.party.findUnique({ where: { id: req.vendorId } });
-          if (v?.creditPeriodDays) data.paymentTerms = `Within ${v.creditPeriodDays} days of the bill`;
+          if (v?.creditPeriodDays)
+            data.paymentTerms = `Within ${v.creditPeriodDays} days of the bill`;
         }
       }
       text('deliveryAddress');
@@ -1292,7 +1330,9 @@ export class PurchaseOrdersService {
         throw invalid(['indentId: There is no such indent in this project.']);
       }
       if (indent.status !== 'APPROVED') {
-        throw invalid([`indentId: Indent ${indent.number ?? ''} is not approved.`.replace('  ', ' ')]);
+        throw invalid([
+          `indentId: Indent ${indent.number ?? ''} is not approved.`.replace('  ', ' '),
+        ]);
       }
       let picked = indent.lines;
       if (req.indentLineIds) {
@@ -1593,7 +1633,9 @@ export class PurchaseOrdersService {
       const policy = await this.approvals.policyOn(PO_SUBJECT, date, tx);
       const total = fresh.totalPaise as Paise;
       const routeAmount = indentRouteAmount(policy.policy, total, check.overBudget, rule);
-      const number = row.number ?? (await this.numbering.next(tx, 'purchase_order', { date, projectId: row.projectId }));
+      const number =
+        row.number ??
+        (await this.numbering.next(tx, 'purchase_order', { date, projectId: row.projectId }));
       const stored = await this.storeCheck(tx, check);
       const saved = await tx.purchaseOrder.update({
         where: { id },
@@ -1653,10 +1695,15 @@ export class PurchaseOrdersService {
         !hasGrant(g, 'purchase_orders', 'create') ||
         (row.submittedById !== auth.user.id && !hasGrant(g, 'purchase_orders', 'edit'))
       ) {
-        throw notYours('Only the person who submitted this purchase order, or Purchase, can withdraw it.');
+        throw notYours(
+          'Only the person who submitted this purchase order, or Purchase, can withdraw it.',
+        );
       }
       if (row.status !== 'SUBMITTED') {
-        throw conflict(PO_ERROR_CODES.locked, 'Only a purchase order waiting for approval can be withdrawn.');
+        throw conflict(
+          PO_ERROR_CODES.locked,
+          'Only a purchase order waiting for approval can be withdrawn.',
+        );
       }
       this.assertFresh(row, expectedUpdatedAt);
       if ((await this.givenIn(tx, row)).length > 0) {
@@ -1897,9 +1944,17 @@ export class PurchaseOrdersService {
   /** Sent to the vendor: on a date (today or earlier, not before approval) and by what means. */
   async issue(auth: Authenticated, id: string, req: IssuePoRequest): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
-      const row = await this.lockForPurchase(tx, auth, id, req.expectedUpdatedAt, ['APPROVED'], 'send it to the vendor');
+      const row = await this.lockForPurchase(
+        tx,
+        auth,
+        id,
+        req.expectedUpdatedAt,
+        ['APPROVED'],
+        'send it to the vendor',
+      );
       const approvedOn = toIsoDateInIndia(row.approvedAt!);
-      if (req.issuedOn > this.today()) throw invalid(['issuedOn: The date cannot be in the future.']);
+      if (req.issuedOn > this.today())
+        throw invalid(['issuedOn: The date cannot be in the future.']);
       if (req.issuedOn < approvedOn) {
         throw invalid(['issuedOn: The order was approved later than that date.']);
       }
@@ -1934,9 +1989,20 @@ export class PurchaseOrdersService {
   }
 
   /** The vendor accepted the order (date and a note, e.g. their reference). */
-  async acknowledge(auth: Authenticated, id: string, req: AcknowledgePoRequest): Promise<PoSummary> {
+  async acknowledge(
+    auth: Authenticated,
+    id: string,
+    req: AcknowledgePoRequest,
+  ): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
-      const row = await this.lockForPurchase(tx, auth, id, req.expectedUpdatedAt, ['ISSUED'], 'record the vendor accepting it');
+      const row = await this.lockForPurchase(
+        tx,
+        auth,
+        id,
+        req.expectedUpdatedAt,
+        ['ISSUED'],
+        'record the vendor accepting it',
+      );
       if (req.acknowledgedOn > this.today()) {
         throw invalid(['acknowledgedOn: The date cannot be in the future.']);
       }
@@ -1979,7 +2045,14 @@ export class PurchaseOrdersService {
   /** A new expected delivery date for an approved or sent order (no new approval needed). */
   async reschedule(auth: Authenticated, id: string, req: ReschedulePoRequest): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
-      const row = await this.lockForPurchase(tx, auth, id, req.expectedUpdatedAt, ['APPROVED', 'ISSUED'], 'change its delivery date');
+      const row = await this.lockForPurchase(
+        tx,
+        auth,
+        id,
+        req.expectedUpdatedAt,
+        ['APPROVED', 'ISSUED'],
+        'change its delivery date',
+      );
       const p = this.deliveryProblem(req.expectedDelivery);
       if (p) throw invalid([p]);
       const from = isoOf(row.expectedDelivery);
@@ -2014,7 +2087,14 @@ export class PurchaseOrdersService {
    */
   async revise(auth: Authenticated, id: string, req: PoReasonRequest): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
-      const row = await this.lockForPurchase(tx, auth, id, req.expectedUpdatedAt, ['APPROVED', 'ISSUED'], 'revise it');
+      const row = await this.lockForPurchase(
+        tx,
+        auth,
+        id,
+        req.expectedUpdatedAt,
+        ['APPROVED', 'ISSUED'],
+        'revise it',
+      );
       const project = await tx.project.findUniqueOrThrow({ where: { id: row.projectId } });
       if (project.status === 'COMPLETED') {
         throw conflict(
@@ -2110,7 +2190,14 @@ export class PurchaseOrdersService {
    */
   async close(auth: Authenticated, id: string, req: PoReasonRequest): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
-      const row = await this.lockForPurchase(tx, auth, id, req.expectedUpdatedAt, ['ISSUED'], 'close it');
+      const row = await this.lockForPurchase(
+        tx,
+        auth,
+        id,
+        req.expectedUpdatedAt,
+        ['ISSUED'],
+        'close it',
+      );
       const saved = await tx.purchaseOrder.update({
         where: { id },
         data: {

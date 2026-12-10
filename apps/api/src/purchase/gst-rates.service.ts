@@ -57,13 +57,23 @@ export class GstRatesService {
     }));
   }
 
-  async create(actor: Authenticated, req: CreateGstRateVersionRequest): Promise<GstRateVersionView[]> {
+  async create(
+    actor: Authenticated,
+    req: CreateGstRateVersionRequest,
+  ): Promise<GstRateVersionView[]> {
     const problems = gstRateListProblems(req.ratesBp).map((p) => `ratesBp: ${p}`);
     if (req.effectiveFrom < this.today()) {
-      problems.push('effectiveFrom: A new list starts today or later; past lists stay as they were.');
+      problems.push(
+        'effectiveFrom: A new list starts today or later; past lists stay as they were.',
+      );
     }
     if (problems.length) {
-      throw apiError(HttpStatus.BAD_REQUEST, 'VALIDATION_FAILED', 'Some fields are missing or invalid.', problems);
+      throw apiError(
+        HttpStatus.BAD_REQUEST,
+        'VALIDATION_FAILED',
+        'Some fields are missing or invalid.',
+        problems,
+      );
     }
     const rates = [...req.ratesBp].sort((a, b) => a - b);
     try {
@@ -92,7 +102,11 @@ export class GstRatesService {
       });
     } catch (e) {
       if (isKnown(e, 'P2002')) {
-        throw apiError(HttpStatus.CONFLICT, 'GST_RATES_DATE_TAKEN', 'There is already a list starting on that date.');
+        throw apiError(
+          HttpStatus.CONFLICT,
+          'GST_RATES_DATE_TAKEN',
+          'There is already a list starting on that date.',
+        );
       }
       throw e;
     }

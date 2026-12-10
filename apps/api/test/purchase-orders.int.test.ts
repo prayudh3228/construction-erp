@@ -89,7 +89,9 @@ async function cleanup() {
     await tx.documentFolder.deleteMany({ where: { projectId: { in: ids } } });
     await tx.costCode.deleteMany({ where: { projectId: { in: ids } } });
     await tx.project.deleteMany({ where: { id: { in: ids } } });
-    await tx.gstRateVersion.deleteMany({ where: { effectiveFrom: { gt: new Date('2026-01-01') } } });
+    await tx.gstRateVersion.deleteMany({
+      where: { effectiveFrom: { gt: new Date('2026-01-01') } },
+    });
     await tx.party.deleteMany({ where: { tallyName: { startsWith: VENDOR } } });
   });
   await prisma.purchaseSettings.update({
@@ -189,8 +191,9 @@ async function lastAudit(event: string) {
 
 async function baseline(t: Team, projectId: string, budget: Record<string, string>) {
   const c = await codes(...Object.keys(budget));
-  const draft = (await as(t.planning).post('/estimates', { projectId, source: 'blank' }).expect(201))
-    .body;
+  const draft = (
+    await as(t.planning).post('/estimates', { projectId, source: 'blank' }).expect(201)
+  ).body;
   const added = await as(t.planning)
     .post(`/estimates/${draft.id}/lines`, {
       expectedUpdatedAt: draft.updatedAt,
@@ -257,7 +260,13 @@ type Line = {
   gstRateBp?: number | null;
 };
 
-async function draftPo(by: Actor, projectId: string, vendorId: string | null, lines: Line[], extra: object = {}) {
+async function draftPo(
+  by: Actor,
+  projectId: string,
+  vendorId: string | null,
+  lines: Line[],
+  extra: object = {},
+) {
   const c = await codes(...lines.map((l) => l.code));
   const res = await as(by)
     .post('/purchase-orders', {
@@ -339,7 +348,9 @@ describe('drafting a purchase order', () => {
 
     // Stores sees the order but cannot draft; an outsider does not see it at all.
     expect((await detail(stores, draft.id)).can.edit).toBe(false);
-    await as(stores).post('/purchase-orders', { projectId: p.id, expectedDelivery: '2026-12-20' }).expect(403);
+    await as(stores)
+      .post('/purchase-orders', { projectId: p.id, expectedDelivery: '2026-12-20' })
+      .expect(403);
     await as(outsider).get(`/purchase-orders/${draft.id}`).expect(404);
     expect((await as(outsider).get('/purchase-orders').expect(200)).body).toEqual([]);
 
@@ -362,13 +373,22 @@ describe('drafting a purchase order', () => {
       .post(`/purchase-orders/${draft.id}/lines`, {
         expectedUpdatedAt: edited.body.poUpdatedAt,
         lines: [
-          { costCodeId: null, description: 'Freight', unit: 'LS', quantity: '1', rate: '500000', gstRateBp: 1800 },
+          {
+            costCodeId: null,
+            description: 'Freight',
+            unit: 'LS',
+            quantity: '1',
+            rate: '500000',
+            gstRateBp: 1800,
+          },
         ],
       })
       .expect(201);
     expect(added.body.lines[0].position).toBe(2);
     await as(t.purchase)
-      .delete(`/purchase-orders/${draft.id}/lines/${added.body.lines[0].id}?expectedUpdatedAt=${added.body.poUpdatedAt}`)
+      .delete(
+        `/purchase-orders/${draft.id}/lines/${added.body.lines[0].id}?expectedUpdatedAt=${added.body.poUpdatedAt}`,
+      )
       .expect(200);
     await as(t.purchase).delete(`/purchase-orders/${draft.id}`).expect(204);
     expect((await lastAudit('po.deleted'))?.entityId).toBe(draft.id);
@@ -385,7 +405,16 @@ describe('drafting a purchase order', () => {
         projectId: p.id,
         vendorId: debtor,
         expectedDelivery: '2026-12-09',
-        lines: [{ costCodeId: c['03'], description: 'x', unit: 'bag', quantity: '1', rate: '1', gstRateBp: 0 }],
+        lines: [
+          {
+            costCodeId: c['03'],
+            description: 'x',
+            unit: 'bag',
+            quantity: '1',
+            rate: '1',
+            gstRateBp: 0,
+          },
+        ],
       })
       .expect(400);
     expect(bad.body.details).toEqual([
@@ -426,12 +455,20 @@ describe('ordering against indents', () => {
     const p = await newProject(t.planning, [t.site, t.purchase]);
     await baseline(t, p.id, { '03.01': '10000000' }); // ₹1,00,000 budget
     // Indent: 100 bags at an estimated ₹380 = ₹38,000.
-    const indentId = await approvedIndent(t, p.id, [{ code: '03.01', quantity: '100', rate: '38000' }]);
+    const indentId = await approvedIndent(t, p.id, [
+      { code: '03.01', quantity: '100', rate: '38000' },
+    ]);
     const v = await vendor();
 
-    const orderable = (await as(t.purchase).get(`/purchase-orders/orderable-indents?projectId=${p.id}`).expect(200)).body;
+    const orderable = (
+      await as(t.purchase).get(`/purchase-orders/orderable-indents?projectId=${p.id}`).expect(200)
+    ).body;
     expect(orderable).toHaveLength(1);
-    expect(orderable[0].lines[0]).toMatchObject({ quantity: '100.000', ordered: '0.000', open: '100.000' });
+    expect(orderable[0].lines[0]).toMatchObject({
+      quantity: '100.000',
+      ordered: '0.000',
+      open: '100.000',
+    });
 
     const draft = await draftPo(t.purchase, p.id, v, []);
     const added = await as(t.purchase)
@@ -448,14 +485,20 @@ describe('ordering against indents', () => {
     });
     // Nothing more open on that indent for this order.
     const again = await as(t.purchase)
-      .post(`/purchase-orders/${draft.id}/lines/from-indent`, { indentId, expectedUpdatedAt: added.body.poUpdatedAt })
+      .post(`/purchase-orders/${draft.id}/lines/from-indent`, {
+        indentId,
+        expectedUpdatedAt: added.body.poUpdatedAt,
+      })
       .expect(409);
     expect(again.body.code).toBe('PO_OVER_ORDERED');
 
     // Order 60 at the vendor's ₹400 instead; 61 would be fine too, but 101 is more than the indent.
     let d = await detail(t.purchase, draft.id);
     const over = await as(t.purchase)
-      .patch(`/purchase-orders/${draft.id}/lines/${d.lines[0].id}`, { expectedUpdatedAt: d.updatedAt, quantity: '101' })
+      .patch(`/purchase-orders/${draft.id}/lines/${d.lines[0].id}`, {
+        expectedUpdatedAt: d.updatedAt,
+        quantity: '101',
+      })
       .expect(200);
     d = await detail(t.purchase, draft.id);
     expect(d.submitProblems).toEqual([
@@ -484,7 +527,10 @@ describe('ordering against indents', () => {
     const indent = (await as(t.site).get(`/indents/${indentId}`).expect(200)).body;
     expect(indent.lines[0].ordered).toBe('60.000');
     const cancel = await as(t.purchase)
-      .post(`/indents/${indentId}/cancel`, { expectedUpdatedAt: indent.updatedAt, reason: 'Not needed' })
+      .post(`/indents/${indentId}/cancel`, {
+        expectedUpdatedAt: indent.updatedAt,
+        reason: 'Not needed',
+      })
       .expect(409);
     expect(cancel.body.message).toMatch(/Cancel it first/);
 
@@ -495,7 +541,15 @@ describe('ordering against indents', () => {
         .post('/indents', {
           projectId: p.id,
           requiredBy: '2026-12-20',
-          lines: [{ costCodeId: c['03.01'], description: 'More', unit: 'bag', quantity: '1', rate: '100' }],
+          lines: [
+            {
+              costCodeId: c['03.01'],
+              description: 'More',
+              unit: 'bag',
+              quantity: '1',
+              rate: '100',
+            },
+          ],
         })
         .expect(201)
     ).body;
@@ -507,13 +561,19 @@ describe('ordering against indents', () => {
     // A second order may take the remaining 40 bags, not more.
     const second = await draftPo(t.purchase, p.id, v, []);
     const rest = await as(t.purchase)
-      .post(`/purchase-orders/${second.id}/lines/from-indent`, { indentId, gstRateBp: 500, expectedUpdatedAt: second.updatedAt })
+      .post(`/purchase-orders/${second.id}/lines/from-indent`, {
+        indentId,
+        gstRateBp: 500,
+        expectedUpdatedAt: second.updatedAt,
+      })
       .expect(201);
     expect(rest.body.lines[0].quantity).toBe('40.000');
 
     // Cancelling the first order frees its quantity and budget.
     await act(t.purchase, draft.id, 'cancel', { reason: 'Vendor backed out' }, 201);
-    const left = (await as(t.purchase).get(`/purchase-orders/orderable-indents?projectId=${p.id}`).expect(200)).body;
+    const left = (
+      await as(t.purchase).get(`/purchase-orders/orderable-indents?projectId=${p.id}`).expect(200)
+    ).body;
     expect(left[0].lines[0].open).toBe('100.000');
   });
 });
@@ -525,10 +585,14 @@ describe('approval', () => {
     await baseline(t, p.id, { '03.01': '1000000' }); // ₹10,000 budget
     const v = await vendor();
     // ₹20,000 taxable: over budget.
-    const draft = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '50', rate: '40000', gstRateBp: 0 }]);
+    const draft = await draftPo(t.purchase, p.id, v, [
+      { code: '03.01', quantity: '50', rate: '40000', gstRateBp: 0 },
+    ]);
     const noReason = await act(t.purchase, draft.id, 'submit', {}, 409);
     expect(noReason.body.details).toEqual(['overBudgetReason: Say why it is needed.']);
-    const sub = (await act(t.purchase, draft.id, 'submit', { overBudgetReason: 'Rate went up' }, 201)).body;
+    const sub = (
+      await act(t.purchase, draft.id, 'submit', { overBudgetReason: 'Rate went up' }, 201)
+    ).body;
     expect(sub).toMatchObject({ status: 'submitted', overBudget: true, poDate: '2026-12-10' });
     expect(sub.number).toMatch(/^PO\/2026-27\/\d{4}$/);
     expect(sub.nextRoleNames).toEqual(['Director']);
@@ -536,17 +600,32 @@ describe('approval', () => {
     expect(audit?.details).toMatchObject({ overBudget: true, overBudgetRule: 'top_approver' });
 
     // Purchase holds no approve permission; Planning neither.
-    await as(t.purchase).post(`/purchase-orders/${draft.id}/approve`, { expectedUpdatedAt: sub.updatedAt }).expect(403);
+    await as(t.purchase)
+      .post(`/purchase-orders/${draft.id}/approve`, { expectedUpdatedAt: sub.updatedAt })
+      .expect(403);
     const d = await detail(t.director, draft.id);
-    expect(d.approval).toMatchObject({ mayApprove: true, mayDecide: true, steps: [{ roleNames: ['Director'] }] });
+    expect(d.approval).toMatchObject({
+      mayApprove: true,
+      mayDecide: true,
+      steps: [{ roleNames: ['Director'] }],
+    });
     expect(d.budgetAtSubmit.overBudget).toBe(true);
     // No edits while submitted.
-    await as(t.purchase).patch(`/purchase-orders/${draft.id}`, { expectedUpdatedAt: sub.updatedAt, notes: 'x' }).expect(409);
+    await as(t.purchase)
+      .patch(`/purchase-orders/${draft.id}`, { expectedUpdatedAt: sub.updatedAt, notes: 'x' })
+      .expect(409);
 
     // Return keeps the number; resubmit and approve.
-    const returned = (await act(t.director, draft.id, 'return', { reason: 'Check the rate' }, 201)).body;
-    expect(returned).toMatchObject({ status: 'draft', number: sub.number, reason: 'Check the rate' });
-    const again = (await act(t.purchase, draft.id, 'submit', { overBudgetReason: 'Confirmed' }, 201)).body;
+    const returned = (await act(t.director, draft.id, 'return', { reason: 'Check the rate' }, 201))
+      .body;
+    expect(returned).toMatchObject({
+      status: 'draft',
+      number: sub.number,
+      reason: 'Check the rate',
+    });
+    const again = (
+      await act(t.purchase, draft.id, 'submit', { overBudgetReason: 'Confirmed' }, 201)
+    ).body;
     expect(again.number).toBe(sub.number);
     const approved = (await act(t.director, draft.id, 'approve', { note: 'OK' }, 201)).body;
     expect(approved.status).toBe('approved');
@@ -562,21 +641,35 @@ describe('approval', () => {
     const settings = (await as(admin).get('/admin/settings/purchase').expect(200)).body;
     expect(settings).toMatchObject({ poOverBudget: 'top_approver', poDueSoonDays: 3 });
     await as(admin)
-      .put('/admin/settings/purchase', { ...settings, poOverBudget: 'block', poDueSoonDays: 5, poTerms: 'Demo terms' })
+      .put('/admin/settings/purchase', {
+        ...settings,
+        poOverBudget: 'block',
+        poDueSoonDays: 5,
+        poTerms: 'Demo terms',
+      })
       .expect(200);
     expect((await lastAudit('settings.purchase_updated'))?.changes).toEqual([
       { field: 'poOverBudget', from: 'top_approver', to: 'block' },
       { field: 'poDueSoonDays', from: 3, to: 5 },
       { field: 'poTerms', from: settings.poTerms, to: 'Demo terms' },
     ]);
-    const blocked = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '1', rate: '1000', gstRateBp: 0 }]);
+    const blocked = await draftPo(t.purchase, p.id, v, [
+      { code: '03.01', quantity: '1', rate: '1000', gstRateBp: 0 },
+    ]);
     expect((await detail(t.purchase, blocked.id)).terms).toBe('Demo terms');
-    const refused = await act(t.purchase, blocked.id, 'submit', { overBudgetReason: 'Please' }, 409);
+    const refused = await act(
+      t.purchase,
+      blocked.id,
+      'submit',
+      { overBudgetReason: 'Please' },
+      409,
+    );
     expect(refused.body.message).toMatch(/cannot be submitted/);
 
     await prisma.purchaseSettings.update({ where: { id: 1 }, data: { poOverBudget: 'warn' } });
     await act(t.purchase, blocked.id, 'submit', { overBudgetReason: 'Please' }, 201);
-    const rejected = (await act(t.director, blocked.id, 'reject', { reason: 'Not needed' }, 201)).body;
+    const rejected = (await act(t.director, blocked.id, 'reject', { reason: 'Not needed' }, 201))
+      .body;
     expect(rejected.status).toBe('rejected');
     await act(t.purchase, blocked.id, 'cancel', { reason: 'x' }, 409);
   });
@@ -587,9 +680,15 @@ describe('after approval', () => {
     const t = await team();
     const p = await newProject(t.planning, [t.purchase]);
     const v = await vendor();
-    const draft = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '10', rate: '10000' }], {
-      expectedDelivery: '2026-12-12',
-    });
+    const draft = await draftPo(
+      t.purchase,
+      p.id,
+      v,
+      [{ code: '03.01', quantity: '10', rate: '10000' }],
+      {
+        expectedDelivery: '2026-12-12',
+      },
+    );
     const approved = await approve(t, draft.id);
     expect(approved.deliveryState).toBe('due_soon'); // two days away, window 3 days
     let d = await detail(t.purchase, draft.id);
@@ -598,30 +697,72 @@ describe('after approval', () => {
     // Future dates and dates before approval are refused.
     await act(t.purchase, draft.id, 'issue', { issuedOn: '2026-12-11', method: 'email' }, 400);
     await act(t.purchase, draft.id, 'issue', { issuedOn: '2026-12-09', method: 'email' }, 400);
-    const issued = (await act(t.purchase, draft.id, 'issue', { issuedOn: '2026-12-10', method: 'email', note: 'To sales desk' }, 201)).body;
-    expect(issued).toMatchObject({ status: 'issued', issuedOn: '2026-12-10', issuedMethod: 'email' });
+    const issued = (
+      await act(
+        t.purchase,
+        draft.id,
+        'issue',
+        { issuedOn: '2026-12-10', method: 'email', note: 'To sales desk' },
+        201,
+      )
+    ).body;
+    expect(issued).toMatchObject({
+      status: 'issued',
+      issuedOn: '2026-12-10',
+      issuedMethod: 'email',
+    });
     await act(t.director, draft.id, 'issue', { issuedOn: '2026-12-10', method: 'email' }, 403);
 
-    const ack = (await act(t.purchase, draft.id, 'acknowledge', { acknowledgedOn: '2026-12-10', note: 'Their ref SO-77' }, 201)).body;
+    const ack = (
+      await act(
+        t.purchase,
+        draft.id,
+        'acknowledge',
+        { acknowledgedOn: '2026-12-10', note: 'Their ref SO-77' },
+        201,
+      )
+    ).body;
     expect(ack.acknowledgedOn).toBe('2026-12-10');
 
     // Three days later it is overdue and shows in the overdue list.
     setClock(new Date('2026-12-13T04:30:00.000Z'));
-    const overdue = (await as(t.purchase).get(`/purchase-orders?projectId=${p.id}&overdue=true`).expect(200)).body;
+    const overdue = (
+      await as(t.purchase).get(`/purchase-orders?projectId=${p.id}&overdue=true`).expect(200)
+    ).body;
     expect(overdue.map((o: { id: string }) => o.id)).toEqual([draft.id]);
     expect(overdue[0].deliveryState).toBe('overdue');
 
-    const moved = (await act(t.purchase, draft.id, 'reschedule', { expectedDelivery: '2026-12-30', reason: 'Vendor short of stock' }, 201)).body;
-    expect(moved).toMatchObject({ expectedDelivery: '2026-12-30', deliveryState: 'on_time', status: 'issued' });
+    const moved = (
+      await act(
+        t.purchase,
+        draft.id,
+        'reschedule',
+        { expectedDelivery: '2026-12-30', reason: 'Vendor short of stock' },
+        201,
+      )
+    ).body;
+    expect(moved).toMatchObject({
+      expectedDelivery: '2026-12-30',
+      deliveryState: 'on_time',
+      status: 'issued',
+    });
     expect((await lastAudit('po.rescheduled'))?.changes).toEqual([
       { field: 'expectedDelivery', from: '2026-12-12', to: '2026-12-30' },
     ]);
 
-    const closed = (await act(t.purchase, draft.id, 'close', { reason: 'All delivered' }, 201)).body;
-    expect(closed).toMatchObject({ status: 'closed', deliveryState: 'none', reason: 'All delivered' });
+    const closed = (await act(t.purchase, draft.id, 'close', { reason: 'All delivered' }, 201))
+      .body;
+    expect(closed).toMatchObject({
+      status: 'closed',
+      deliveryState: 'none',
+      reason: 'All delivered',
+    });
     d = await detail(t.purchase, draft.id);
     expect(d.history.map((h: { summary: string }) => h.summary)).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^Sent purchase order/), expect.stringMatching(/^Closed/)]),
+      expect.arrayContaining([
+        expect.stringMatching(/^Sent purchase order/),
+        expect.stringMatching(/^Closed/),
+      ]),
     );
     await act(t.purchase, draft.id, 'cancel', { reason: 'x' }, 409);
   });
@@ -631,15 +772,25 @@ describe('after approval', () => {
     const p = await newProject(t.planning, [t.purchase]);
     await baseline(t, p.id, { '03.01': '10000000' });
     const v = await vendor();
-    const draft = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '10', rate: '100000', gstRateBp: 0 }]);
+    const draft = await draftPo(t.purchase, p.id, v, [
+      { code: '03.01', quantity: '10', rate: '100000', gstRateBp: 0 },
+    ]);
     const first = await approve(t, draft.id);
     await act(t.purchase, draft.id, 'issue', { issuedOn: '2026-12-10', method: 'hand' }, 201);
-    const revised = (await act(t.purchase, draft.id, 'revise', { reason: 'Quantity up' }, 201)).body;
-    expect(revised).toMatchObject({ status: 'draft', revision: 1, number: first.number, issuedOn: null });
+    const revised = (await act(t.purchase, draft.id, 'revise', { reason: 'Quantity up' }, 201))
+      .body;
+    expect(revised).toMatchObject({
+      status: 'draft',
+      revision: 1,
+      number: first.number,
+      issuedOn: null,
+    });
     expect((await lastAudit('po.revised'))?.entityLabel).toBe(`${first.number} Rev 1`);
 
     // While revised it still commits its ₹10,000 against the budget of another order.
-    const other = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '1', rate: '100', gstRateBp: 0 }]);
+    const other = await draftPo(t.purchase, p.id, v, [
+      { code: '03.01', quantity: '1', rate: '100', gstRateBp: 0 },
+    ]);
     const od = await detail(t.planning, other.id).catch(() => null);
     expect(od).toBeNull(); // Planning has no PO view
     const od2 = await detail(t.director, other.id);
@@ -650,7 +801,10 @@ describe('after approval', () => {
       expect.objectContaining({ revision: 0, total: '1000000', reason: 'Quantity up' }),
     ]);
     await as(t.purchase)
-      .patch(`/purchase-orders/${draft.id}/lines/${d.lines[0].id}`, { expectedUpdatedAt: d.updatedAt, quantity: '12' })
+      .patch(`/purchase-orders/${draft.id}/lines/${d.lines[0].id}`, {
+        expectedUpdatedAt: d.updatedAt,
+        quantity: '12',
+      })
       .expect(200);
     await act(t.purchase, draft.id, 'submit', {}, 201);
     const noReject = await act(t.director, draft.id, 'reject', { reason: 'No' }, 409);
@@ -671,9 +825,13 @@ describe('after approval', () => {
     ]);
     await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '1', rate: '1000' }]);
     await approve(t, a.id);
-    const approvedOnly = (await as(t.purchase).get(`/purchase-orders?status=approved&projectId=${p.id}`).expect(200)).body;
+    const approvedOnly = (
+      await as(t.purchase).get(`/purchase-orders?status=approved&projectId=${p.id}`).expect(200)
+    ).body;
     expect(approvedOnly.map((o: { id: string }) => o.id)).toEqual([a.id]);
-    expect((await as(t.purchase).get(`/purchase-orders?vendorId=${v}`).expect(200)).body).toHaveLength(2);
+    expect(
+      (await as(t.purchase).get(`/purchase-orders?vendorId=${v}`).expect(200)).body,
+    ).toHaveLength(2);
     const csv = await as(t.purchase).get(`/purchase-orders/export?projectId=${p.id}`).expect(200);
     const lines = csv.text.trim().split(/\r?\n/);
     expect(lines).toHaveLength(4);
@@ -694,11 +852,17 @@ describe('GST rate list', () => {
       effectiveFrom: '2025-09-22',
       ratesBp: [0, 25, 300, 500, 1800, 4000],
     });
-    await as(admin).post('/admin/settings/gst-rates', { effectiveFrom: '2026-12-09', ratesBp: [0, 500] }).expect(400);
-    const dup = await as(admin).post('/admin/settings/gst-rates', { effectiveFrom: '2027-04-01', ratesBp: [500, 500] }).expect(400);
+    await as(admin)
+      .post('/admin/settings/gst-rates', { effectiveFrom: '2026-12-09', ratesBp: [0, 500] })
+      .expect(400);
+    const dup = await as(admin)
+      .post('/admin/settings/gst-rates', { effectiveFrom: '2027-04-01', ratesBp: [500, 500] })
+      .expect(400);
     expect(dup.body.details).toEqual(['ratesBp: Each rate can appear only once.']);
     const added = (
-      await as(admin).post('/admin/settings/gst-rates', { effectiveFrom: '2027-04-01', ratesBp: [1800, 0, 500] }).expect(201)
+      await as(admin)
+        .post('/admin/settings/gst-rates', { effectiveFrom: '2027-04-01', ratesBp: [1800, 0, 500] })
+        .expect(201)
     ).body;
     const future = added.find((v: { effectiveFrom: string }) => v.effectiveFrom === '2027-04-01');
     expect(future).toMatchObject({ ratesBp: [0, 500, 1800], future: true, current: false });
@@ -718,24 +882,35 @@ describe('database guards and party merge', () => {
     const t = await team();
     const p = await newProject(t.planning, [t.purchase]);
     const v = await vendor();
-    const draft = await draftPo(t.purchase, p.id, v, [{ code: '03.01', quantity: '1', rate: '1000' }]);
+    const draft = await draftPo(t.purchase, p.id, v, [
+      { code: '03.01', quantity: '1', rate: '1000' },
+    ]);
     await approve(t, draft.id);
     await act(t.purchase, draft.id, 'issue', { issuedOn: '2026-12-10', method: 'email' }, 201);
     await expect(
-      prisma.purchaseOrder.update({ where: { id: draft.id }, data: { totalPaise: 1n, taxablePaise: 1n, taxPaise: 0n, cgstPaise: 0n, sgstPaise: 0n } }),
+      prisma.purchaseOrder.update({
+        where: { id: draft.id },
+        data: { totalPaise: 1n, taxablePaise: 1n, taxPaise: 0n, cgstPaise: 0n, sgstPaise: 0n },
+      }),
     ).rejects.toThrow(/cannot change/);
     const line = await prisma.purchaseOrderLine.findFirstOrThrow({ where: { poId: draft.id } });
     await expect(
       prisma.purchaseOrderLine.update({ where: { id: line.id }, data: { remarks: 'x' } }),
     ).rejects.toThrow(/cannot change/);
-    await expect(prisma.purchaseOrder.delete({ where: { id: draft.id } })).rejects.toThrow(/never submitted/);
+    await expect(prisma.purchaseOrder.delete({ where: { id: draft.id } })).rejects.toThrow(
+      /never submitted/,
+    );
 
     // Merge the vendor into another: the sent order follows.
     const keep = await vendor({ legalName: 'Zed Kept Supplies' });
     const finance = await makeUser('finance');
     const vp = (await as(finance).get(`/parties/${v}`).expect(200)).body;
     await as(finance)
-      .post(`/parties/${v}/merge`, { intoId: keep, reason: 'Duplicate', expectedUpdatedAt: vp.updatedAt })
+      .post(`/parties/${v}/merge`, {
+        intoId: keep,
+        reason: 'Duplicate',
+        expectedUpdatedAt: vp.updatedAt,
+      })
       .expect(201);
     const after = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: draft.id } });
     expect(after.vendorId).toBe(keep);

@@ -75,6 +75,15 @@ const IndentsPage = lazy(() =>
 const IndentDetailPage = lazy(() =>
   import('@/pages/IndentDetailPage').then((m) => ({ default: m.IndentDetailPage })),
 );
+const PurchaseOrdersPage = lazy(() =>
+  import('@/pages/PurchaseOrdersPage').then((m) => ({ default: m.PurchaseOrdersPage })),
+);
+const PurchaseOrderDetailPage = lazy(() =>
+  import('@/pages/PurchaseOrderDetailPage').then((m) => ({ default: m.PurchaseOrderDetailPage })),
+);
+const PurchaseOrderPrintPage = lazy(() =>
+  import('@/pages/PurchaseOrderPrintPage').then((m) => ({ default: m.PurchaseOrderPrintPage })),
+);
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -375,6 +384,43 @@ const indentDetailRoute = createRoute({
   ),
 });
 
+const purchaseOrdersRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'purchase-orders',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading purchase orders…" />}>
+      <PurchaseOrdersPage />
+    </Suspense>
+  ),
+});
+
+const purchaseOrderDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'purchase-orders/$poId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading purchase order…" />}>
+      <PurchaseOrderDetailPage />
+    </Suspense>
+  ),
+});
+
+/** Standalone (no shell, so nothing but the order is on the printed page); same sign-in guard. */
+const purchaseOrderPrintRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'purchase-orders/$poId/print',
+  beforeLoad: async ({ location, context }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!me) throw redirect({ to: '/login', search: { redirect: location.href } });
+    const step = pendingStep(me);
+    if (step) throw redirect({ to: step, search: { redirect: location.href } });
+  },
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading purchase order…" />}>
+      <PurchaseOrderPrintPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -407,8 +453,11 @@ export const routeTree = rootRoute.addChildren([
     schedulesRoute,
     indentsRoute,
     indentDetailRoute,
+    purchaseOrdersRoute,
+    purchaseOrderDetailRoute,
     departmentRoute,
   ]),
+  purchaseOrderPrintRoute,
 ]);
 
 export function createAppRouter(queryClient: QueryClient, history?: RouterHistory) {

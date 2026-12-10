@@ -11,6 +11,7 @@ import { resetFakeEstimates } from './test/fake-estimates';
 import { resetFakeIndents } from './test/fake-indents';
 import { resetFakeIntakes } from './test/fake-intakes';
 import { resetFakeParties } from './test/fake-parties';
+import { resetFakePurchaseOrders } from './test/fake-purchase-orders';
 import { resetFakeProjectMaster } from './test/fake-project-master';
 import { resetFakeRoles } from './test/fake-roles';
 import { resetFakeSchedule } from './test/fake-schedule';
@@ -57,6 +58,7 @@ beforeEach(() => {
   resetFakeEstimates();
   resetFakeSchedule();
   resetFakeIndents();
+  resetFakePurchaseOrders();
   resetApiActivity();
   setProjectsSource(demoProjectsSource);
 });

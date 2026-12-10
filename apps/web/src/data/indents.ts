@@ -60,7 +60,8 @@ export interface IndentsClient {
   remove(id: string): Promise<void>;
   exportCsv(filter?: IndentListFilter): Promise<void>;
   getSettings(): Promise<PurchaseSettingsView>;
-  saveSettings(input: PurchaseSettings): Promise<PurchaseSettingsView>;
+  /** Only the fields given change (the API accepts a partial body). */
+  saveSettings(input: Partial<PurchaseSettings>): Promise<PurchaseSettingsView>;
   /** The material list that indent lines are picked from (Q12). */
   listMaterials(): Promise<MaterialView[]>;
 }
@@ -218,7 +219,7 @@ export function usePurchaseSettings(enabled = true) {
 export function useSavePurchaseSettings() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: PurchaseSettings) => indentsClient().saveSettings(input),
+    mutationFn: (input: Partial<PurchaseSettings>) => indentsClient().saveSettings(input),
     onSuccess: (saved) => {
       queryClient.setQueryData(indentKeys.settings, saved);
       // The over-budget rule shown on open indents comes from this setting.

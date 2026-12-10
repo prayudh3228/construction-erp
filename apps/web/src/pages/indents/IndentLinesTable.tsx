@@ -11,11 +11,14 @@ const th = 'px-3 py-2 font-medium';
 export function IndentLinesTable({
   lines,
   total,
+  showOrdered = false,
   onEdit,
   onRemove,
 }: {
   lines: IndentLineView[];
   total: Paise;
+  /** Approved indents show how much purchase orders have ordered of each line. */
+  showOrdered?: boolean;
   onEdit?: (line: IndentLineView) => void;
   onRemove?: (line: IndentLineView) => void;
 }) {
@@ -46,6 +49,11 @@ export function IndentLinesTable({
             <th scope="col" className={`${th} text-right`}>
               Quantity
             </th>
+            {showOrdered && (
+              <th scope="col" className={`${th} text-right`}>
+                Ordered
+              </th>
+            )}
             <th scope="col" className={`${th} text-right`}>
               Estimated rate
             </th>
@@ -79,6 +87,9 @@ export function IndentLinesTable({
               </td>
               <td className="px-3 py-2">{l.unit}</td>
               <td className="tabular px-3 py-2 text-right">{quantityShown(l.quantity)}</td>
+              {showOrdered && (
+                <td className="tabular px-3 py-2 text-right">{quantityShown(l.ordered)}</td>
+              )}
               <td className="px-3 py-2 text-right">
                 {l.rate === null ? (
                   <span className="text-muted-foreground">No rate</span>
@@ -123,7 +134,7 @@ export function IndentLinesTable({
         </tbody>
         <tfoot className="bg-surface-muted font-semibold">
           <tr>
-            <th scope="row" colSpan={6} className="px-3 py-2 text-right">
+            <th scope="row" colSpan={showOrdered ? 7 : 6} className="px-3 py-2 text-right">
               Total
             </th>
             <td className="px-3 py-2 text-right">

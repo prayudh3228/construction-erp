@@ -120,7 +120,8 @@ export const DEFAULT_GST_RATE_VERSION: GstRateVersion = {
   effectiveFrom: '2025-09-22',
   ratesBp: [0, 25, 300, 500, 1800, 4000],
 };
-export const GST_RATE_NOTE = 'Starting list (demo default): verify with the company’s CA before go-live.';
+export const GST_RATE_NOTE =
+  'Starting list (demo default): verify with the company’s CA before go-live.';
 export const GST_RATES_MAX = 20;
 
 /** The list in force on a date: the latest version starting on or before it (null if none). */
@@ -130,7 +131,8 @@ export function gstRatesOn(
 ): readonly number[] | null {
   let best: GstRateVersion | null = null;
   for (const v of versions) {
-    if (v.effectiveFrom <= date && (best === null || v.effectiveFrom > best.effectiveFrom)) best = v;
+    if (v.effectiveFrom <= date && (best === null || v.effectiveFrom > best.effectiveFrom))
+      best = v;
   }
   return best ? best.ratesBp : null;
 }

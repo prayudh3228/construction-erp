@@ -1,8 +1,4 @@
-import {
-  addQuantities,
-  indentOpenAmount,
-  type Paise,
-} from '@erp/shared';
+import { addQuantities, indentOpenAmount, type Paise } from '@erp/shared';
 import { type Tx } from '../common/db';
 import { type Prisma } from '../generated/prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';

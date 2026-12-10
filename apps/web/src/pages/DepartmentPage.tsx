@@ -394,7 +394,14 @@ interface DepartmentLink {
   title: string;
   text: string;
   to:
-    '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets' | '/schedules' | '/indents';
+    | '/projects'
+    | '/cost-codes'
+    | '/parties'
+    | '/intakes'
+    | '/budgets'
+    | '/schedules'
+    | '/indents'
+    | '/purchase-orders';
   button: string;
 }
 
@@ -461,6 +468,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'Material requests from site and stores, checked against the project budget and approved.',
         to: '/indents',
         button: 'Open indents',
+      },
+      {
+        show: session?.can('purchase_orders', 'view'),
+        id: 'purchase-orders-heading',
+        title: 'Purchase orders',
+        text: 'Orders to vendors: budget check, approval, sending and delivery follow-up.',
+        to: '/purchase-orders',
+        button: 'Open purchase orders',
       },
       partyMaster,
     ],

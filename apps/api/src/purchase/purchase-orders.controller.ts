@@ -60,7 +60,8 @@ export class PurchaseOrdersController {
   @Get()
   @RequirePermission('purchase_orders', 'view')
   @ApiOperation({
-    summary: 'Purchase orders of every visible project (?projectId=, ?vendorId=, ?status=, ?overdue=true)',
+    summary:
+      'Purchase orders of every visible project (?projectId=, ?vendorId=, ?status=, ?overdue=true)',
   })
   list(@CurrentAuth() auth: Authenticated, @Query() query: unknown): Promise<PoSummary[]> {
     return this.orders.list(auth, parseBody(poListQuerySchema, query));
@@ -188,7 +189,11 @@ export class PurchaseOrdersController {
     @Param('id') id: string,
     @Body() body: unknown,
   ): Promise<PoSummary> {
-    return this.orders.withdraw(auth, id, parseBody(poExpectedUpdatedAtSchema, body).expectedUpdatedAt);
+    return this.orders.withdraw(
+      auth,
+      id,
+      parseBody(poExpectedUpdatedAtSchema, body).expectedUpdatedAt,
+    );
   }
 
   @Post(':id/approve')
@@ -282,7 +287,9 @@ export class PurchaseOrdersController {
 
   @Post(':id/cancel')
   @RequirePermission('purchase_orders', 'view')
-  @ApiOperation({ summary: 'Cancel a numbered draft, or an approved or sent order, with the reason' })
+  @ApiOperation({
+    summary: 'Cancel a numbered draft, or an approved or sent order, with the reason',
+  })
   cancel(
     @CurrentAuth() auth: Authenticated,
     @Param('id') id: string,
@@ -323,7 +330,10 @@ export class GstRatesController {
   @Delete(':id')
   @RequirePermission('settings', 'edit')
   @ApiOperation({ summary: 'Delete a list that has not started yet' })
-  remove(@CurrentAuth() auth: Authenticated, @Param('id') id: string): Promise<GstRateVersionView[]> {
+  remove(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+  ): Promise<GstRateVersionView[]> {
     return this.rates.remove(auth, id);
   }
 }

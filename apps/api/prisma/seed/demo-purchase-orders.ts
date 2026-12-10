@@ -45,7 +45,10 @@ export function demoPurchaseOrdersSeed(): Seed {
       const rules = {
         mode: policy.mode as 'single' | 'chain',
         selfApproval: policy.selfApproval,
-        levels: policy.levels.map((l) => ({ roleKey: l.roleKey, upTo: l.upToPaise as Paise | null })),
+        levels: policy.levels.map((l) => ({
+          roleKey: l.roleKey,
+          upTo: l.upToPaise as Paise | null,
+        })),
       };
       const ordered = [...DEMO_PURCHASE_ORDERS].sort((a, b) =>
         (a.submittedOn ?? '9999').localeCompare(b.submittedOn ?? '9999'),
@@ -147,7 +150,13 @@ export function demoPurchaseOrdersSeed(): Seed {
         );
         const extra = new Map<string, string>();
         for (const l of lines) if (l.indentLineId) extra.set(l.indentLineId, l.quantity.toFixed(3));
-        const committed = await committedByCode(db, project.id, [...mine.keys()], { poId: po.id }, extra);
+        const committed = await committedByCode(
+          db,
+          project.id,
+          [...mine.keys()],
+          { poId: po.id },
+          extra,
+        );
         const check = indentBudgetCheck(mine, budget, committed, baseline !== null);
         const byId = new Map([...codes.values()].map((c) => [c.id, c]));
         const stored = {

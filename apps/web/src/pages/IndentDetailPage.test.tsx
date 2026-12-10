@@ -188,7 +188,7 @@ describe('Indent page: site engineer raises an indent', () => {
   });
 
   it('cannot submit over budget when the rule is "block"', async () => {
-    fakeIndents.settings = { indentOverBudget: 'block' };
+    fakeIndents.settings = { ...fakeIndents.settings, indentOverBudget: 'block' };
     const { user } = await openIndent(/Podium waterproofing/, roleAccess('purchase'));
     // Withdraw the submitted podium indent to a draft first (purchase may change others' indents).
     await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
@@ -279,6 +279,21 @@ describe('Indent page: approvers', () => {
     signIn({ all: true }, 'Director');
     renderApp(`/indents/${idOf(/Podium waterproofing/)}`);
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  it('shows how much of each line purchase orders have ordered, on an approved indent', async () => {
+    await openIndent(/Slab casting/);
+    const plywood = await lines().findByRole('row', { name: /Plywood for shuttering/ });
+    expect(lines().getByRole('columnheader', { name: 'Ordered' })).toBeInTheDocument();
+    // 40 of the 60 sheets are on the Hardware Store order.
+    expect(within(plywood).getByText('40')).toBeInTheDocument();
+    expect(within(plywood).getByText('60')).toBeInTheDocument();
+  });
+
+  it('has no Ordered column on an indent still waiting for approval', async () => {
+    await openIndent(/Reinforcement for columns/);
+    await lines().findByRole('row', { name: /TMT bars Fe550D, 16 mm/ });
+    expect(lines().queryByRole('columnheader', { name: 'Ordered' })).not.toBeInTheDocument();
   });
 
   it('shows the budget check as it stood for an approved indent', async () => {

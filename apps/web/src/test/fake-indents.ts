@@ -1,6 +1,7 @@
 import {
   INDENT_ERROR_CODES,
   type AddIndentLinesRequest,
+  DEFAULT_PURCHASE_SETTINGS,
   type CreateIndentRequest,
   type IndentBudgetView,
   type IndentDetail,
@@ -54,7 +55,7 @@ const EXTRA_CODES: [string, string][] = [
 ];
 
 /** The fake approved estimate of the active project, in rupees per cost code. */
-const BUDGET_RUPEES: Record<string, string> = {
+export const BUDGET_RUPEES: Record<string, string> = {
   '01.01': '50000',
   '02.01': '200000',
   '03.02': '1000000',
@@ -62,7 +63,7 @@ const BUDGET_RUPEES: Record<string, string> = {
   '03.04': '100000',
   '04.01': '800000',
 };
-const BASELINE_PROJECT = P_ACTIVE;
+export const BASELINE_PROJECT = P_ACTIVE;
 
 interface LineRow {
   id: string;
@@ -113,7 +114,9 @@ const financialYear = (iso: string): string => {
 /** In-memory indents that follow the API's rules closely enough for the screens. */
 export class FakeIndents implements IndentsClient {
   rows: Row[] = [];
-  settings: PurchaseSettings = { indentOverBudget: 'top_approver' };
+  settings: PurchaseSettings = { ...DEFAULT_PURCHASE_SETTINGS };
+  /** Phase 12: how much of an indent line live purchase orders have ordered (set by the PO fake). */
+  orderedOf: (lineId: string) => string = () => '0.000';
   settingsChanged: { at: string; by: string } | null = null;
   exported = vi.fn(async (_filter?: IndentListFilter) => {});
   private seq = 0;
@@ -271,7 +274,8 @@ export class FakeIndents implements IndentsClient {
     return this.mine(row) ? can(access, 'indents', 'create') : can(access, 'indents', 'edit');
   }
 
-  private async codes(projectId: string) {
+  /** The cost codes of a project (the master's plus the codes the demo indents use). */
+  async codes(projectId: string) {
     const master = await fakeProjectMaster.listCostCodes(projectId);
     const rows = master.map((c) => ({
       id: c.id,
@@ -322,6 +326,7 @@ export class FakeIndents implements IndentsClient {
         costCode: c?.code ?? null,
         costCodeName: c?.name ?? null,
         remarks: l.remarks,
+        ordered: this.orderedOf(l.id),
       };
     });
   }
@@ -777,12 +782,12 @@ export class FakeIndents implements IndentsClient {
     };
   }
   getSettings = vi.fn(async () => this.settingsView());
-  saveSettings = vi.fn(async (input: PurchaseSettings) => {
+  saveSettings = vi.fn(async (input: Partial<PurchaseSettings>) => {
     const access = this.me()?.access;
     if (!access || !can(access, 'settings', 'edit')) {
       throw err(403, 'FORBIDDEN', 'You do not have permission to do that.');
     }
-    const parsed = purchaseSettingsSchema.safeParse(input);
+    const parsed = purchaseSettingsSchema.safeParse({ ...this.settings, ...input });
     if (!parsed.success) throw err(400, 'VALIDATION', 'Check the settings.');
     this.settings = parsed.data;
     this.settingsChanged = { at: nextStamp(), by: this.me()?.displayName ?? 'Test User' };

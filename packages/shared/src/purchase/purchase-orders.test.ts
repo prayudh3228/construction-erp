@@ -226,9 +226,9 @@ describe('submit checks', () => {
       'Line 1: enter the rate.',
       'Line 1: GST 12% is not in the list of allowed rates for today.',
     ]);
-    expect(
-      poSubmitProblems({ ...base, lines: [{ ...line, gstRateBp: null }] }, usable),
-    ).toContain('Line 1: choose the GST rate.');
+    expect(poSubmitProblems({ ...base, lines: [{ ...line, gstRateBp: null }] }, usable)).toContain(
+      'Line 1: choose the GST rate.',
+    );
   });
 
   it('checks cost codes against the project list', () => {
@@ -298,8 +298,11 @@ describe('requests', () => {
       false,
     );
     expect(
-      issuePoRequestSchema.safeParse({ expectedUpdatedAt: at, issuedOn: '2026-12-10', method: 'fax' })
-        .success,
+      issuePoRequestSchema.safeParse({
+        expectedUpdatedAt: at,
+        issuedOn: '2026-12-10',
+        method: 'fax',
+      }).success,
     ).toBe(false);
     expect(
       reschedulePoRequestSchema.safeParse({
@@ -310,7 +313,8 @@ describe('requests', () => {
     ).toBe(true);
     expect(updatePoLineRequestSchema.safeParse({ expectedUpdatedAt: at }).success).toBe(true);
     expect(
-      addPoLinesFromIndentRequestSchema.safeParse({ indentId: uuid, expectedUpdatedAt: at }).success,
+      addPoLinesFromIndentRequestSchema.safeParse({ indentId: uuid, expectedUpdatedAt: at })
+        .success,
     ).toBe(true);
   });
   it('reads the purchase settings with the PO fields', () => {
