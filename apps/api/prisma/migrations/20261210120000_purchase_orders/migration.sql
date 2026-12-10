@@ -78,6 +78,7 @@ CREATE TABLE "purchase_order_lines" (
     "total_paise" BIGINT,
     "cost_code_id" UUID,
     "indent_line_id" UUID,
+    "rfq_award_id" UUID,
     "remarks" TEXT,
 
     CONSTRAINT "purchase_order_lines_pkey" PRIMARY KEY ("id")
@@ -146,6 +147,9 @@ CREATE INDEX "purchase_order_lines_cost_code_id_idx" ON "purchase_order_lines"("
 CREATE INDEX "purchase_order_lines_indent_line_id_idx" ON "purchase_order_lines"("indent_line_id");
 
 -- CreateIndex
+CREATE INDEX "purchase_order_lines_rfq_award_id_idx" ON "purchase_order_lines"("rfq_award_id");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "purchase_order_lines_po_id_position_key" ON "purchase_order_lines"("po_id", "position");
 
 -- CreateIndex
@@ -177,6 +181,9 @@ ALTER TABLE "purchase_order_lines" ADD CONSTRAINT "purchase_order_lines_cost_cod
 
 -- AddForeignKey
 ALTER TABLE "purchase_order_lines" ADD CONSTRAINT "purchase_order_lines_indent_line_id_fkey" FOREIGN KEY ("indent_line_id") REFERENCES "indent_lines"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "purchase_order_lines" ADD CONSTRAINT "purchase_order_lines_rfq_award_id_fkey" FOREIGN KEY ("rfq_award_id") REFERENCES "rfq_awards"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "purchase_order_approvals" ADD CONSTRAINT "purchase_order_approvals_po_id_fkey" FOREIGN KEY ("po_id") REFERENCES "purchase_orders"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -346,6 +353,18 @@ BEGIN
     IF TG_OP = 'INSERT' OR NEW."indent_line_id" IS DISTINCT FROM OLD."indent_line_id" THEN
       RAISE EXCEPTION 'A purchase order line orders only against an approved indent of its project' USING ERRCODE = 'check_violation';
     END IF;
+  END IF;
+  -- A line from an RFQ award (Phase 11) orders the awarded indent line, from an awarded RFQ of
+  -- the same project; an award used by an order can no longer be revoked (foreign key).
+  IF TG_OP <> 'DELETE' AND NEW."rfq_award_id" IS NOT NULL
+     AND (TG_OP = 'INSERT' OR NEW."rfq_award_id" IS DISTINCT FROM OLD."rfq_award_id")
+     AND NOT EXISTS (
+       SELECT 1 FROM "rfq_awards" a
+         JOIN "rfqs" r ON r."id" = a."rfq_id"
+         JOIN "rfq_lines" rl ON rl."id" = a."rfq_line_id"
+       WHERE a."id" = NEW."rfq_award_id" AND r."project_id" = p AND r."status" = 'AWARDED'
+         AND rl."indent_line_id" IS NOT DISTINCT FROM NEW."indent_line_id") THEN
+    RAISE EXCEPTION 'A purchase order line orders only from an award of an awarded RFQ of its project, for the awarded indent line' USING ERRCODE = 'check_violation';
   END IF;
   RETURN COALESCE(NEW, OLD);
 END;

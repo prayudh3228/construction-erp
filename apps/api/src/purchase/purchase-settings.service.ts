@@ -3,6 +3,9 @@ import {
   DEFAULT_PURCHASE_SETTINGS,
   OVER_BUDGET_RULES,
   type OverBudgetRule,
+  RFQ_GST_RULES,
+  RFQ_MIN_QUOTES_MAX,
+  type RfqGstRule,
   type PurchaseSettings,
   type PurchaseSettingsView,
 } from '@erp/shared';
@@ -19,8 +22,17 @@ export async function purchaseSettingsOf(db: Db): Promise<PurchaseSettings> {
   if (!row) return { ...DEFAULT_PURCHASE_SETTINGS };
   const rule = (v: string, fallback: OverBudgetRule) =>
     (OVER_BUDGET_RULES as readonly string[]).includes(v) ? (v as OverBudgetRule) : fallback;
+  const gst = (RFQ_GST_RULES as readonly string[]).includes(row.rfqGstInLandedCost)
+    ? (row.rfqGstInLandedCost as RfqGstRule)
+    : DEFAULT_PURCHASE_SETTINGS.rfqGstInLandedCost;
+  const minQuotes =
+    row.rfqMinQuotes >= 1 && row.rfqMinQuotes <= RFQ_MIN_QUOTES_MAX
+      ? row.rfqMinQuotes
+      : DEFAULT_PURCHASE_SETTINGS.rfqMinQuotes;
   return {
     indentOverBudget: rule(row.indentOverBudget, DEFAULT_PURCHASE_SETTINGS.indentOverBudget),
+    rfqGstInLandedCost: gst,
+    rfqMinQuotes: minQuotes,
     poOverBudget: rule(row.poOverBudget, DEFAULT_PURCHASE_SETTINGS.poOverBudget),
     poDueSoonDays: row.poDueSoonDays,
     poTerms: row.poTerms,
@@ -29,7 +41,8 @@ export async function purchaseSettingsOf(db: Db): Promise<PurchaseSettings> {
 
 /**
  * Admin > Settings > Purchase: what happens to an indent (Phase 10) or a purchase order (Phase
- * 12) over budget, when an order shows as due soon, and the standard PO terms.
+ * 12) over budget, how RFQs are compared (Phase 11), when an order shows as due soon, and the
+ * standard PO terms.
  */
 @Injectable()
 export class PurchaseSettingsService {
@@ -64,6 +77,8 @@ export class PurchaseSettingsService {
       });
       const changes = diffFields<PurchaseSettings>(before, input, [
         'indentOverBudget',
+        'rfqGstInLandedCost',
+        'rfqMinQuotes',
         'poOverBudget',
         'poDueSoonDays',
         'poTerms',

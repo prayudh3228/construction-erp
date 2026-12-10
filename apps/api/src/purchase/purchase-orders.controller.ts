@@ -13,6 +13,7 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   acknowledgePoRequestSchema,
+  addPoLinesFromAwardsRequestSchema,
   addPoLinesFromIndentRequestSchema,
   addPoLinesRequestSchema,
   approvePoRequestSchema,
@@ -20,6 +21,7 @@ import {
   createPoRequestSchema,
   type GstRateVersionView,
   issuePoRequestSchema,
+  type OrderableAwardView,
   type OrderableIndentView,
   type PoDetail,
   poExpectedUpdatedAtSchema,
@@ -139,6 +141,27 @@ export class PurchaseOrdersController {
     @Body() body: unknown,
   ): Promise<PoLineChangeResult> {
     return this.orders.addFromIndent(auth, id, parseBody(addPoLinesFromIndentRequestSchema, body));
+  }
+
+  @Get(':id/orderable-awards')
+  @RequirePermission('purchase_orders', 'create')
+  @ApiOperation({ summary: 'Awarded RFQ lines of this draft’s project and vendor still open' })
+  orderableAwards(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+  ): Promise<OrderableAwardView[]> {
+    return this.orders.orderableAwards(auth, id);
+  }
+
+  @Post(':id/lines/from-awards')
+  @RequirePermission('purchase_orders', 'create')
+  @ApiOperation({ summary: 'Copy awarded RFQ lines at the awarded rate, for what is still open' })
+  addFromAwards(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<PoLineChangeResult> {
+    return this.orders.addFromAwards(auth, id, parseBody(addPoLinesFromAwardsRequestSchema, body));
   }
 
   @Patch(':id/lines/:lineId')

@@ -75,6 +75,10 @@ const IndentsPage = lazy(() =>
 const IndentDetailPage = lazy(() =>
   import('@/pages/IndentDetailPage').then((m) => ({ default: m.IndentDetailPage })),
 );
+const RfqsPage = lazy(() => import('@/pages/RfqsPage').then((m) => ({ default: m.RfqsPage })));
+const RfqDetailPage = lazy(() =>
+  import('@/pages/RfqDetailPage').then((m) => ({ default: m.RfqDetailPage })),
+);
 const PurchaseOrdersPage = lazy(() =>
   import('@/pages/PurchaseOrdersPage').then((m) => ({ default: m.PurchaseOrdersPage })),
 );
@@ -384,12 +388,32 @@ const indentDetailRoute = createRoute({
   ),
 });
 
+const rfqsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'rfqs',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading RFQs…" />}>
+      <RfqsPage />
+    </Suspense>
+  ),
+});
+
 const purchaseOrdersRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'purchase-orders',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading purchase orders…" />}>
       <PurchaseOrdersPage />
+    </Suspense>
+  ),
+});
+
+const rfqDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'rfqs/$rfqId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading RFQ…" />}>
+      <RfqDetailPage />
     </Suspense>
   ),
 });
@@ -453,6 +477,8 @@ export const routeTree = rootRoute.addChildren([
     schedulesRoute,
     indentsRoute,
     indentDetailRoute,
+    rfqsRoute,
+    rfqDetailRoute,
     purchaseOrdersRoute,
     purchaseOrderDetailRoute,
     departmentRoute,

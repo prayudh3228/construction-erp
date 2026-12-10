@@ -10,10 +10,13 @@ import { MaterialsController } from './materials.controller';
 import { GstRatesController, PurchaseOrdersController } from './purchase-orders.controller';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseSettingsService } from './purchase-settings.service';
+import { RfqsController } from './rfqs.controller';
+import { RfqsService } from './rfqs.service';
 
 /**
- * Purchase (Phase 10: indents and the material list; Phase 12: purchase orders and the dated GST
- * rate list). IndentsService and PurchaseOrdersService are exported for later phases.
+ * Purchase (Phase 10: indents and the material list; Phase 11: RFQs, quotes and awards; Phase
+ * 12: purchase orders and the dated GST rate list). IndentsService, RfqsService and
+ * PurchaseOrdersService are exported for later phases.
  */
 @Module({
   imports: [AuthModule, AccessModule, SettingsModule, EstimatesModule],
@@ -21,10 +24,17 @@ import { PurchaseSettingsService } from './purchase-settings.service';
     IndentsController,
     PurchaseSettingsController,
     MaterialsController,
+    RfqsController,
     PurchaseOrdersController,
     GstRatesController,
   ],
-  providers: [IndentsService, PurchaseSettingsService, PurchaseOrdersService, GstRatesService],
-  exports: [IndentsService, PurchaseOrdersService],
+  providers: [
+    IndentsService,
+    PurchaseSettingsService,
+    RfqsService,
+    PurchaseOrdersService,
+    GstRatesService,
+  ],
+  exports: [IndentsService, RfqsService, PurchaseOrdersService],
 })
 export class PurchaseModule {}

@@ -104,6 +104,11 @@ export function PoLinesTable({
                 {l.indentNumber ? (
                   <span className="tabular">
                     {l.indentNumber} line {l.indentLinePosition}
+                    {l.rfqNumber && (
+                      <span className="block text-xs text-muted-foreground">
+                        Awarded on {l.rfqNumber}
+                      </span>
+                    )}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">—</span>

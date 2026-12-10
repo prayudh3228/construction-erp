@@ -1,3 +1,4 @@
+import { BASIS_POINTS } from './rfqs.js';
 import { z } from 'zod';
 import { isValidIsoDate, type IsoDate } from '../dates/dates.js';
 import { quantityText, quantityUnits } from '../documents/boq.js';
@@ -99,8 +100,6 @@ export const PO_REMARKS_MAX = INDENT_REMARKS_MAX;
 export const PO_AMOUNT_MAX_PAISE = INDENT_AMOUNT_MAX_PAISE;
 /** How far ahead an expected delivery date may be. */
 export const PO_DELIVERY_MAX_DAYS = 730;
-/** Basis points in 100%. */
-export const BASIS_POINTS = 10_000;
 
 // ---------------------------------------------------------------------------------------------
 // GST rates: a dated list of the rates a PO line may carry.
@@ -502,6 +501,19 @@ export const addPoLinesFromIndentRequestSchema = z.object({
 });
 export type AddPoLinesFromIndentRequest = z.output<typeof addPoLinesFromIndentRequestSchema>;
 
+/**
+ * Copy awarded RFQ lines (Phase 11) to a draft for the same project and vendor: the awarded
+ * rate, discount and GST, for what the indent line still has open.
+ */
+export const addPoLinesFromAwardsRequestSchema = z.object({
+  awardIds: z
+    .array(z.uuid())
+    .min(1, 'Choose at least one awarded line.')
+    .max(PO_MAX_LINES, `Choose at most ${PO_MAX_LINES} lines.`),
+  expectedUpdatedAt: expected,
+});
+export type AddPoLinesFromAwardsRequest = z.output<typeof addPoLinesFromAwardsRequestSchema>;
+
 export const updatePoLineRequestSchema = z.object({
   costCodeId: z.uuid('Choose a cost code.').nullable().optional(),
   description: z.string().trim().min(1, 'Enter the item.').max(PO_DESCRIPTION_MAX).optional(),
@@ -622,6 +634,9 @@ export const poLineViewSchema = z.object({
   /** The indent it came from (number and line position). */
   indentNumber: z.string().nullable(),
   indentLinePosition: z.number().int().nullable(),
+  /** The RFQ award it was ordered from (Phase 11), if any. */
+  rfqAwardId: z.string().nullable(),
+  rfqNumber: z.string().nullable(),
   remarks: z.string().nullable(),
 });
 export type PoLineView = z.infer<typeof poLineViewSchema>;
@@ -766,6 +781,24 @@ export interface OrderableIndentView {
     costCodeId: string | null;
     costCode: string | null;
   }[];
+}
+
+/** An awarded RFQ line still open to order, for the PO's project and vendor ("add from RFQ"). */
+export interface OrderableAwardView {
+  id: string;
+  rfqId: string;
+  rfqNumber: string;
+  awardedAt: string;
+  indentNumber: string;
+  indentLinePosition: number;
+  description: string;
+  unit: string;
+  awardedQuantity: string;
+  open: string;
+  rate: string;
+  discountBp: number;
+  gstRateBp: number;
+  costCode: string | null;
 }
 
 /** "PO/2026-27/0007" or "PO/2026-27/0007 Rev 1"; drafts never submitted have no number. */

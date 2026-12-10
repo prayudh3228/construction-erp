@@ -1,11 +1,13 @@
 import {
   type AcknowledgePoRequest,
+  type AddPoLinesFromAwardsRequest,
   type AddPoLinesFromIndentRequest,
   type AddPoLinesRequest,
   type CreateGstRateVersionRequest,
   type CreatePoRequest,
   type GstRateVersionView,
   type IssuePoRequest,
+  type OrderableAwardView,
   type OrderableIndentView,
   type PoDetail,
   type PoLineChangeResult,
@@ -52,6 +54,7 @@ export interface PurchaseOrdersClient {
   update(id: string, input: UpdatePoRequest): Promise<PoSummary>;
   addLines(id: string, input: AddPoLinesRequest): Promise<PoLineChangeResult>;
   addFromIndent(id: string, input: AddPoLinesFromIndentRequest): Promise<PoLineChangeResult>;
+  addFromAwards(id: string, input: AddPoLinesFromAwardsRequest): Promise<PoLineChangeResult>;
   updateLine(id: string, lineId: string, input: UpdatePoLineRequest): Promise<PoLineChangeResult>;
   removeLine(id: string, lineId: string, expectedUpdatedAt: string): Promise<PoLineChangeResult>;
   submit(id: string, expectedUpdatedAt: string, overBudgetReason?: string): Promise<PoSummary>;
@@ -69,6 +72,7 @@ export interface PurchaseOrdersClient {
   exportCsv(filter?: PoListFilter): Promise<void>;
   /** Approved indents of a project with lines still open to order. */
   orderableIndents(projectId: string): Promise<OrderableIndentView[]>;
+  orderableAwards(id: string): Promise<OrderableAwardView[]>;
   listGstRates(): Promise<GstRateVersionView[]>;
   addGstRates(input: CreateGstRateVersionRequest): Promise<GstRateVersionView[]>;
   deleteGstRates(id: string): Promise<GstRateVersionView[]>;
@@ -93,6 +97,12 @@ export const httpPurchaseOrdersClient: PurchaseOrdersClient = {
     }),
   addFromIndent: (id, input) =>
     apiFetch(`${path(id)}/lines/from-indent`, {
+      method: 'POST',
+      body: input,
+      schema: as<PoLineChangeResult>(),
+    }),
+  addFromAwards: (id, input) =>
+    apiFetch(`${path(id)}/lines/from-awards`, {
       method: 'POST',
       body: input,
       schema: as<PoLineChangeResult>(),
@@ -137,6 +147,8 @@ export const httpPurchaseOrdersClient: PurchaseOrdersClient = {
     apiFetch(`/purchase-orders/orderable-indents${query({ projectId })}`, {
       schema: list<OrderableIndentView>(),
     }),
+  orderableAwards: (id) =>
+    apiFetch(`${path(id)}/orderable-awards`, { schema: list<OrderableAwardView>() }),
   listGstRates: () => apiFetch('/admin/settings/gst-rates', { schema: list<GstRateVersionView>() }),
   addGstRates: (input) =>
     apiFetch('/admin/settings/gst-rates', {
@@ -170,6 +182,7 @@ export const poKeys = {
     ] as const,
   one: (id: string) => ['purchase-orders', 'one', id] as const,
   orderable: (projectId: string) => ['purchase-orders', 'orderable', projectId] as const,
+  awards: (id: string) => ['purchase-orders', 'awards', id] as const,
   gstRates: ['purchase', 'gst-rates'] as const,
 };
 
@@ -205,6 +218,13 @@ export function useOrderableIndents(projectId: string, enabled = true) {
     queryKey: poKeys.orderable(projectId),
     queryFn: () => purchaseOrdersClient().orderableIndents(projectId),
     enabled: enabled && projectId !== '',
+  });
+}
+
+export function useOrderableAwards(id: string) {
+  return useQuery({
+    queryKey: poKeys.awards(id),
+    queryFn: () => purchaseOrdersClient().orderableAwards(id),
   });
 }
 

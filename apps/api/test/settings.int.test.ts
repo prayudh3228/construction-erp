@@ -79,7 +79,7 @@ let saved: {
 };
 
 // Series no seeded document uses yet (indents are seeded from Phase 10).
-const TEST_SERIES = ['rfq', 'site_fund_voucher', 'credit_note'];
+const TEST_SERIES = ['work_order', 'site_fund_voucher', 'credit_note'];
 
 async function restore() {
   await prisma.companyProfile.deleteMany({});
@@ -372,26 +372,27 @@ describe('session timeouts, absolute limit', () => {
 describe('numbering series', () => {
   it('gives out numbers in order per financial year, and a failed save gives its number back', async () => {
     const numbering = app.get(NumberingService);
-    const next = (date: string) => prisma.$transaction((tx) => numbering.next(tx, 'rfq', { date }));
-    expect(await next('2090-04-01')).toBe('RFQ/2090-91/0001');
-    expect(await next('2091-03-31')).toBe('RFQ/2090-91/0002');
+    const next = (date: string) =>
+      prisma.$transaction((tx) => numbering.next(tx, 'work_order', { date }));
+    expect(await next('2090-04-01')).toBe('WO/2090-91/0001');
+    expect(await next('2091-03-31')).toBe('WO/2090-91/0002');
     // Rolled back: the number is not used up.
     await expect(
       prisma.$transaction(async (tx) => {
-        await numbering.next(tx, 'rfq', { date: '2090-06-01' });
+        await numbering.next(tx, 'work_order', { date: '2090-06-01' });
         throw new Error('document failed to save');
       }),
     ).rejects.toThrow('document failed to save');
-    expect(await next('2090-06-01')).toBe('RFQ/2090-91/0003');
+    expect(await next('2090-06-01')).toBe('WO/2090-91/0003');
     // New financial year, new counter.
-    expect(await next('2091-04-01')).toBe('RFQ/2091-92/0001');
+    expect(await next('2091-04-01')).toBe('WO/2091-92/0001');
   });
 
   it('never repeats or skips under parallel saves', async () => {
     const numbering = app.get(NumberingService);
     const numbers = await Promise.all(
       Array.from({ length: 25 }, () =>
-        prisma.$transaction((tx) => numbering.next(tx, 'rfq', { date: '2092-05-05' }), {
+        prisma.$transaction((tx) => numbering.next(tx, 'work_order', { date: '2092-05-05' }), {
           timeout: 20_000,
         }),
       ),
@@ -425,21 +426,21 @@ describe('numbering series', () => {
     const admin = await makeUser('admin');
     const numbering = app.get(NumberingService);
     const next = () =>
-      prisma.$transaction((tx) => numbering.next(tx, 'rfq', { date: '2093-05-01' }));
-    expect(await next()).toBe('RFQ/2093-94/0001');
-    expect(await next()).toBe('RFQ/2093-94/0002');
+      prisma.$transaction((tx) => numbering.next(tx, 'work_order', { date: '2093-05-01' }));
+    expect(await next()).toBe('WO/2093-94/0001');
+    expect(await next()).toBe('WO/2093-94/0002');
     // Switch to one counter for ever: the new counter starts at 1, but 0001 and 0002 are taken.
     await as(admin)
-      .patch('/admin/numbering/rfq', {
-        pattern: 'RFQ/{FY}/{SEQ:4}',
+      .patch('/admin/numbering/work_order', {
+        pattern: 'WO/{FY}/{SEQ:4}',
         reset: 'never',
         scope: 'company',
         startAt: 1,
       })
       .expect(200);
-    expect(await next()).toBe('RFQ/2093-94/0003');
+    expect(await next()).toBe('WO/2093-94/0003');
     const issued = await prisma.issuedNumber.count({
-      where: { seriesKey: 'rfq', number: { startsWith: 'RFQ/2093-94/' } },
+      where: { seriesKey: 'work_order', number: { startsWith: 'WO/2093-94/' } },
     });
     expect(issued).toBe(3);
   });
@@ -447,8 +448,8 @@ describe('numbering series', () => {
   it('refuses patterns that would repeat numbers or break GST rules, and records changes', async () => {
     const admin = await makeUser('admin');
     const bad = await as(admin)
-      .patch('/admin/numbering/rfq', {
-        pattern: 'RFQ/{SEQ}',
+      .patch('/admin/numbering/work_order', {
+        pattern: 'WO/{SEQ}',
         reset: 'yearly',
         scope: 'company',
         startAt: 1,
@@ -475,7 +476,7 @@ describe('numbering series', () => {
       .expect(404);
 
     const ok = await as(admin)
-      .patch('/admin/numbering/rfq', {
+      .patch('/admin/numbering/work_order', {
         pattern: 'Q/{FYS}/{SEQ:3}',
         reset: 'yearly',
         scope: 'company',
@@ -484,12 +485,14 @@ describe('numbering series', () => {
       .expect(200);
     expect(ok.body.nextPreview).toBe('Q/26-27/500');
     const list = (await as(admin).get('/admin/numbering').expect(200)).body;
-    expect(list.find((s: { key: string }) => s.key === 'rfq')).toMatchObject({ startAt: 500 });
+    expect(list.find((s: { key: string }) => s.key === 'work_order')).toMatchObject({
+      startAt: 500,
+    });
     const event = await prisma.auditEvent.findFirstOrThrow({
       where: { event: 'settings.numbering_updated', actorId: admin.id },
     });
     expect(event.changes).toEqual([
-      { field: 'pattern', from: 'RFQ/{FY}/{SEQ:4}', to: 'Q/{FYS}/{SEQ:3}' },
+      { field: 'pattern', from: 'WO/{FY}/{SEQ:4}', to: 'Q/{FYS}/{SEQ:3}' },
       { field: 'startAt', from: 1, to: 500 },
     ]);
   });

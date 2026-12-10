@@ -235,7 +235,7 @@ export class PurchaseSettingsController {
 
   @Get()
   @RequirePermission('settings', 'view')
-  @ApiOperation({ summary: 'Indent and purchase order settings (over budget, due soon, PO terms)' })
+  @ApiOperation({ summary: 'Indent, RFQ and purchase order settings' })
   view(): Promise<PurchaseSettingsView> {
     return this.settings.view();
   }

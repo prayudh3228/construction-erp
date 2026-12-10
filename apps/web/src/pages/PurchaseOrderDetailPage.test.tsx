@@ -182,6 +182,48 @@ describe('Purchase order page: Purchase works on a draft', () => {
     expect(within(added).getByText('18%')).toBeVisible();
   });
 
+  it('adds an awarded RFQ line of the vendor at the awarded rate', async () => {
+    const draft = fakePurchaseOrders.rows.find(
+      (r) => r.vendorId === partyIdOf('Example Sand and Aggregates'),
+    )!;
+    fakePurchaseOrders.awards = [
+      {
+        vendorId: draft.vendorId!,
+        projectId: draft.projectId,
+        award: {
+          id: 'award-1',
+          rfqId: 'rfq-1',
+          rfqNumber: 'RFQ/2026-27/0001',
+          awardedAt: '2026-12-09T06:00:00.000Z',
+          indentNumber: 'IND/PRJ-001/2026-27/0001',
+          indentLinePosition: 2,
+          description: 'Cover blocks 25 mm',
+          unit: 'nos',
+          awardedQuantity: '500',
+          open: '500',
+          rate: '420',
+          discountBp: 0,
+          gstRateBp: 1800,
+          costCode: '03.04',
+        },
+      },
+    ];
+    const { user } = await openPo('Example Sand and Aggregates');
+    await user.click(await screen.findByRole('button', { name: 'Add from RFQ award' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add from RFQ award' });
+    await user.click(
+      await within(dialog).findByRole('checkbox', { name: /RFQ\/2026-27\/0001: Cover blocks/ }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add lines' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(fakePurchaseOrders.addFromAwards).toHaveBeenCalledWith(draft.id, {
+      awardIds: ['award-1'],
+      expectedUpdatedAt: expect.any(String),
+    });
+    const added = await lines().findByRole('row', { name: /Cover blocks 25 mm/ });
+    expect(within(added).getByText('500')).toBeVisible();
+  });
+
   it('withdraws a waiting order, then deletes a draft that was never numbered', async () => {
     const { user } = await openPo('Demo Steel Mart');
     expect(button('Approve')).toBeNull();

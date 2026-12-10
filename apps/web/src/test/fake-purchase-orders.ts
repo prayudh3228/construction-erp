@@ -1,5 +1,6 @@
 import {
   type AcknowledgePoRequest,
+  type AddPoLinesFromAwardsRequest,
   type AddPoLinesFromIndentRequest,
   type AddPoLinesRequest,
   type CreateGstRateVersionRequest,
@@ -8,6 +9,7 @@ import {
   GST_RATE_NOTE,
   type GstRateVersionView,
   type IssuePoRequest,
+  type OrderableAwardView,
   type OrderableIndentView,
   PO_ERROR_CODES,
   type Paise,
@@ -92,6 +94,8 @@ interface LineRow {
   gstRateBp: number | null;
   costCodeId: string | null;
   indentLineId: string | null;
+  rfqAwardId?: string | null;
+  rfqNumber?: string | null;
   remarks: string | null;
 }
 
@@ -540,6 +544,8 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
         indentLineId: l.indentLineId,
         indentNumber,
         indentLinePosition,
+        rfqAwardId: l.rfqAwardId ?? null,
+        rfqNumber: l.rfqNumber ?? null,
         remarks: l.remarks,
       };
     });
@@ -1173,6 +1179,47 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
 
   exportCsv = vi.fn(async (filter?: PoListFilter) => {
     await this.exported(filter);
+  });
+
+  /** Awarded RFQ lines tests can order from: vendor id -> awards (Phase 11 data). */
+  awards: { vendorId: string; projectId: string; award: OrderableAwardView }[] = [];
+
+  orderableAwards = vi.fn(async (id: string): Promise<OrderableAwardView[]> => {
+    const row = this.find(id);
+    const used = new Set(this.rows.flatMap((r) => r.lines.map((l) => l.rfqAwardId)));
+    return this.awards
+      .filter((a) => a.vendorId === row.vendorId && a.projectId === row.projectId)
+      .filter((a) => !used.has(a.award.id))
+      .map((a) => a.award);
+  });
+
+  addFromAwards = vi.fn(async (id: string, input: AddPoLinesFromAwardsRequest) => {
+    const row = this.find(id);
+    this.needDraft(row);
+    this.fresh(row, input.expectedUpdatedAt);
+    const open = await this.orderableAwards(id);
+    const picked = open.filter((a) => input.awardIds.includes(a.id));
+    if (picked.length === 0) {
+      throw err(409, PO_ERROR_CODES.overOrdered, 'Nothing is open to order on those lines.');
+    }
+    for (const a of picked) {
+      row.lines.push({
+        id: this.id('pline'),
+        description: a.description,
+        unit: a.unit,
+        quantity: a.open,
+        rate: fromPaiseString(a.rate),
+        discountBp: a.discountBp,
+        gstRateBp: a.gstRateBp,
+        costCodeId: null,
+        indentLineId: null,
+        rfqAwardId: a.id,
+        rfqNumber: a.rfqNumber,
+        remarks: null,
+      });
+    }
+    this.touch(row);
+    return this.changeResult(row);
   });
 
   orderableIndents = vi.fn(async (projectId: string): Promise<OrderableIndentView[]> => {

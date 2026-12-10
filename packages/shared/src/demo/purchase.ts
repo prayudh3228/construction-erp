@@ -200,3 +200,196 @@ export const DEMO_INDENTS: DemoIndent[] = [
     ],
   },
 ];
+
+/**
+ * FAKE Phase 11 demo: one more approved indent on PRJ-001 (block A1 finishing materials), whose
+ * lines go out on two RFQs: one awarded (one line not to the lowest, with the reason) and one
+ * still out for quotes with two quotes in. Rates and charges are rupees as text; discounts and
+ * GST are percentages as text.
+ */
+export const DEMO_RFQ_INDENT: DemoIndent = {
+  projectCode: 'PRJ-001',
+  block: 'A1',
+  raisedBy: 'demo.site',
+  priority: 'normal',
+  requiredBy: '2026-12-22',
+  purpose: 'Masonry and plaster, block A1 levels 3 to 5',
+  state: 'approved',
+  submittedOn: '2026-12-04',
+  decidedBy: 'demo.planning',
+  decidedOn: '2026-12-05',
+  lines: [
+    {
+      description: 'AAC blocks 600 x 200 x 150',
+      unit: 'cum',
+      quantity: '30',
+      rate: '4200',
+      costCode: '04.01',
+    },
+    {
+      description: 'Block jointing mortar, 40 kg',
+      unit: 'bags',
+      quantity: '120',
+      rate: '420',
+      costCode: '04.01',
+    },
+    {
+      description: 'Gypsum plaster, 25 kg',
+      unit: 'bags',
+      quantity: '200',
+      rate: '380',
+      costCode: '04.02',
+    },
+    {
+      description: 'Cement OPC 53 grade, 50 kg',
+      unit: 'bags',
+      quantity: '300',
+      rate: '390',
+      costCode: '04.02',
+    },
+  ],
+};
+
+export interface DemoQuoteLine {
+  /** Position of the line in DEMO_RFQ_INDENT. */
+  indentLine: number;
+  rate: string;
+  discount: string;
+  gst: string;
+}
+
+export interface DemoQuote {
+  vendor: string;
+  vendorRef: string;
+  quoteDate: string;
+  validUntil: string;
+  freight: string;
+  otherCharges: string;
+  deliveryDays: number;
+  paymentTerms: string;
+  lines: DemoQuoteLine[];
+}
+
+export interface DemoRfq {
+  title: string;
+  terms: string;
+  createdBy: string;
+  sentOn: string;
+  dueDate: string;
+  /** Positions of DEMO_RFQ_INDENT lines. */
+  indentLines: number[];
+  vendors: string[];
+  quotes: DemoQuote[];
+  /** When awarded: the day, by whom, and per indent line the vendor (and the reason if needed). */
+  award?: {
+    on: string;
+    by: string;
+    note?: string;
+    lines: { indentLine: number; vendor: string; reason?: string }[];
+  };
+}
+
+export const DEMO_RFQS: DemoRfq[] = [
+  {
+    title: 'AAC blocks and jointing mortar, block A1',
+    terms: 'Delivery to PRJ-001 site stores. Prices to include unloading. Quote GST separately.',
+    createdBy: 'demo.purchase',
+    sentOn: '2026-12-05',
+    dueDate: '2026-12-09',
+    indentLines: [1, 2],
+    vendors: ['Demo Cement Traders', 'Demo Hardware Store', 'Example Sand and Aggregates'],
+    quotes: [
+      {
+        vendor: 'Demo Cement Traders',
+        vendorRef: 'DCT/Q/2026/311',
+        quoteDate: '2026-12-07',
+        validUntil: '2027-01-15',
+        freight: '4500',
+        otherCharges: '0',
+        deliveryDays: 4,
+        paymentTerms: '30 days from delivery',
+        lines: [
+          { indentLine: 1, rate: '4150', discount: '0', gst: '18' },
+          { indentLine: 2, rate: '410', discount: '2', gst: '18' },
+        ],
+      },
+      {
+        vendor: 'Demo Hardware Store',
+        vendorRef: 'DHS-1187',
+        quoteDate: '2026-12-08',
+        validUntil: '2027-01-08',
+        freight: '0',
+        otherCharges: '1200',
+        deliveryDays: 2,
+        paymentTerms: '15 days from delivery',
+        lines: [
+          { indentLine: 1, rate: '4180', discount: '0', gst: '18' },
+          { indentLine: 2, rate: '425', discount: '0', gst: '18' },
+        ],
+      },
+      {
+        vendor: 'Example Sand and Aggregates',
+        vendorRef: 'ESA/26/77',
+        quoteDate: '2026-12-08',
+        validUntil: '2026-12-31',
+        freight: '6000',
+        otherCharges: '0',
+        deliveryDays: 10,
+        paymentTerms: 'Advance 50%, balance on delivery',
+        lines: [{ indentLine: 1, rate: '3990', discount: '0', gst: '18' }],
+      },
+    ],
+    award: {
+      on: '2026-12-09',
+      by: 'demo.purchase',
+      lines: [
+        {
+          indentLine: 1,
+          vendor: 'Demo Hardware Store',
+          reason:
+            'Lowest vendor delivers in 10 days and asks 50% advance; site needs blocks by 12-12.',
+        },
+        { indentLine: 2, vendor: 'Demo Cement Traders' },
+      ],
+    },
+  },
+  {
+    title: 'Gypsum plaster and cement, block A1',
+    terms: 'Delivery in two lots to PRJ-001 site stores. Quote GST separately.',
+    createdBy: 'demo.purchase',
+    sentOn: '2026-12-08',
+    dueDate: '2026-12-12',
+    indentLines: [3, 4],
+    vendors: ['Demo Cement Traders', 'Demo Hardware Store', 'Demo Steel Mart'],
+    quotes: [
+      {
+        vendor: 'Demo Cement Traders',
+        vendorRef: 'DCT/Q/2026/318',
+        quoteDate: '2026-12-09',
+        validUntil: '2027-01-31',
+        freight: '2500',
+        otherCharges: '0',
+        deliveryDays: 3,
+        paymentTerms: '30 days from delivery',
+        lines: [
+          { indentLine: 3, rate: '372', discount: '0', gst: '18' },
+          { indentLine: 4, rate: '385', discount: '1.5', gst: '18' },
+        ],
+      },
+      {
+        vendor: 'Demo Hardware Store',
+        vendorRef: 'DHS-1192',
+        quoteDate: '2026-12-09',
+        validUntil: '2027-01-31',
+        freight: '0',
+        otherCharges: '0',
+        deliveryDays: 2,
+        paymentTerms: '15 days from delivery',
+        lines: [
+          { indentLine: 3, rate: '365', discount: '0', gst: '18' },
+          { indentLine: 4, rate: '392', discount: '0', gst: '18' },
+        ],
+      },
+    ],
+  },
+];

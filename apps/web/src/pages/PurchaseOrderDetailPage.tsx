@@ -49,6 +49,7 @@ import {
 } from '@/data/purchase-orders';
 import { showInstant } from './documents/common';
 import { ApprovalPanel } from './indents/IndentPanels';
+import { AddFromAwardsDialog } from './purchase-orders/AddFromAwardsDialog';
 import { AddFromIndentDialog } from './purchase-orders/AddFromIndentDialog';
 import {
   AcknowledgePoDialog,
@@ -90,6 +91,7 @@ type Dialog =
       kind:
         | 'edit'
         | 'fromIndent'
+        | 'fromAwards'
         | 'submit'
         | 'withdraw'
         | 'approve'
@@ -266,6 +268,9 @@ export function PurchaseOrderDetailPage() {
           </Button>
         )}
         {editable && act('fromIndent', 'Add from indent', <FilePlus2 aria-hidden />)}
+        {editable &&
+          po.vendorId &&
+          act('fromAwards', 'Add from RFQ award', <FilePlus2 aria-hidden />)}
         {editable && act('edit', 'Edit details', <Pencil aria-hidden />)}
         {po.can.submit && act('submit', 'Submit', <Send aria-hidden />)}
         {po.can.withdraw && act('withdraw', 'Withdraw', <Undo2 aria-hidden />)}
@@ -397,6 +402,7 @@ export function PurchaseOrderDetailPage() {
         <PoLineDialog po={po} {...(dialog.line ? { line: dialog.line } : {})} onClose={close} />
       )}
       {dialog?.kind === 'fromIndent' && <AddFromIndentDialog po={po} onClose={close} />}
+      {dialog?.kind === 'fromAwards' && <AddFromAwardsDialog po={po} onClose={close} />}
       {dialog?.kind === 'edit' && <EditPoDialog po={po} onClose={close} />}
       {dialog?.kind === 'submit' && <SubmitPoDialog po={po} onClose={close} />}
       {dialog?.kind === 'approve' && <ApprovePoDialog po={po} onClose={close} />}

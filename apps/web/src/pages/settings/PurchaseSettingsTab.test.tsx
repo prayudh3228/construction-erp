@@ -41,8 +41,12 @@ describe('Company settings: Purchase', () => {
     await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
     expect(await screen.findByText('Purchase settings saved.')).toBeInTheDocument();
     expect(fakeIndents.settings.indentOverBudget).toBe('block');
-    // Only the indent rule was sent.
-    expect(fakeIndents.saveSettings).toHaveBeenCalledWith({ indentOverBudget: 'block' });
+    // Only this form's fields were sent (the PO settings have their own form).
+    expect(fakeIndents.saveSettings).toHaveBeenCalledWith({
+      indentOverBudget: 'block',
+      rfqGstInLandedCost: 'by_project_type',
+      rfqMinQuotes: 3,
+    });
     expect(await screen.findByText(/Last changed by Test Admin on/)).toBeInTheDocument();
   });
 
@@ -85,6 +89,31 @@ describe('Company settings: Purchase', () => {
   });
 });
 
+describe('Company settings: Purchase, quotes', () => {
+  it('saves the GST rule for landed cost and the minimum quotes', async () => {
+    const { user } = await openTab();
+    expect(screen.getByRole('radio', { name: /By project type/ })).toBeChecked();
+    expect(screen.getByLabelText('Minimum valid quotes before an award')).toHaveValue('3');
+    await user.click(screen.getByRole('radio', { name: /Never include GST/ }));
+    const min = screen.getByLabelText('Minimum valid quotes before an award');
+    await user.clear(min);
+    await user.type(min, '2');
+    await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
+    await waitFor(() => expect(fakeIndents.settings.rfqGstInLandedCost).toBe('never'));
+    expect(fakeIndents.settings.rfqGstInLandedCost).toBe('never');
+    expect(fakeIndents.settings.rfqMinQuotes).toBe(2);
+  });
+
+  it('refuses a minimum outside 1 to 10', async () => {
+    const { user } = await openTab();
+    const min = screen.getByLabelText('Minimum valid quotes before an award');
+    await user.clear(min);
+    await user.type(min, '0');
+    await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
+    expect(await screen.findByText('Enter a whole number from 1 to 10.')).toBeInTheDocument();
+    expect(fakeIndents.saveSettings).not.toHaveBeenCalled();
+  });
+});
 describe('Company settings: purchase orders', () => {
   it('shows the PO rule, the due-soon days and the standard terms', async () => {
     await openTab();

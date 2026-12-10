@@ -3,6 +3,7 @@ import { isValidIsoDate, type IsoDate } from '../dates/dates.js';
 import { BOQ_AMOUNT_MAX_PAISE, BOQ_DESCRIPTION_MAX, BOQ_UNIT_MAX } from '../documents/boq.js';
 import { multiply, type Paise, subtract, sum, ZERO } from '../money/money.js';
 import { type ApprovalPolicy } from '../settings/approvals.js';
+import { RFQ_MIN_QUOTES_MAX, rfqGstRuleSchema } from './rfqs.js';
 
 /**
  * Indents (Phase 10): a material request raised against one project. Each line asks for a
@@ -106,6 +107,14 @@ export const PO_TERMS_MAX = 4000;
 
 export const purchaseSettingsSchema = z.object({
   indentOverBudget: overBudgetRuleSchema,
+  /** Phase 11: whether GST counts in an RFQ's landed cost. */
+  rfqGstInLandedCost: rfqGstRuleSchema,
+  /** Phase 11: valid quotes expected before an award; fewer needs a reason. */
+  rfqMinQuotes: z
+    .number()
+    .int('Use a whole number.')
+    .min(1, 'Ask for at least one quote.')
+    .max(RFQ_MIN_QUOTES_MAX, `Use at most ${RFQ_MIN_QUOTES_MAX}.`),
   /** Phase 12: what happens to a purchase order over budget (same choices as indents). */
   poOverBudget: overBudgetRuleSchema,
   /** Phase 12: an approved or sent order is "due soon" this many days before its delivery date. */
@@ -118,8 +127,11 @@ export const purchaseSettingsSchema = z.object({
   poTerms: z.string().trim().max(PO_TERMS_MAX, `Use at most ${PO_TERMS_MAX} characters.`),
 });
 export type PurchaseSettings = z.infer<typeof purchaseSettingsSchema>;
+/** Demo defaults: verify with the company (and its CA for GST) before go-live. */
 export const DEFAULT_PURCHASE_SETTINGS: PurchaseSettings = {
   indentOverBudget: 'top_approver',
+  rfqGstInLandedCost: 'by_project_type',
+  rfqMinQuotes: 3,
   poOverBudget: 'top_approver',
   poDueSoonDays: DEFAULT_PO_DUE_SOON_DAYS,
   poTerms: DEFAULT_PO_TERMS,

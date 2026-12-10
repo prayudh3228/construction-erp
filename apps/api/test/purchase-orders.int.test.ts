@@ -77,6 +77,13 @@ async function cleanup() {
     await tx.purchaseOrderRevision.deleteMany({ where: po });
     await tx.purchaseOrderLine.deleteMany({ where: po });
     await tx.purchaseOrder.deleteMany({ where: { projectId: { in: ids } } });
+    const rfq = { rfq: { projectId: { in: ids } } };
+    await tx.rfqAward.deleteMany({ where: rfq });
+    await tx.quotationLine.deleteMany({ where: { quotation: rfq } });
+    await tx.quotation.deleteMany({ where: rfq });
+    await tx.rfqVendor.deleteMany({ where: rfq });
+    await tx.rfqLine.deleteMany({ where: rfq });
+    await tx.rfq.deleteMany({ where: { projectId: { in: ids } } });
     await tx.indentApproval.deleteMany({ where: { indent: { projectId: { in: ids } } } });
     await tx.indentLine.deleteMany({ where: { indent: { projectId: { in: ids } } } });
     await tx.indent.deleteMany({ where: { projectId: { in: ids } } });
@@ -101,6 +108,7 @@ async function cleanup() {
       poOverBudget: 'top_approver',
       poDueSoonDays: 3,
       poTerms: DEFAULT_PO_TERMS,
+      rfqMinQuotes: 3,
     },
   });
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
@@ -460,6 +468,143 @@ describe('drafting a purchase order', () => {
       .post('/purchase-orders', { projectId: p.id, expectedDelivery: '2026-12-20' })
       .expect(409);
     expect(held.body.code).toBe('PO_CREATE_REFUSED');
+  });
+});
+
+describe('ordering from RFQ awards (Phase 11)', () => {
+  it('copies awarded lines at the awarded rate for their vendor only, and keeps the award from being revoked', async () => {
+    const t = await team();
+    const p = await newProject(t.planning, [t.site, t.purchase]);
+    const indentId = await approvedIndent(t, p.id, [
+      { code: '03.01', quantity: '100', rate: '38000' },
+      { code: '03.01', quantity: '50', rate: '50000' },
+    ]);
+    const lineIds = (
+      await prisma.indentLine.findMany({ where: { indentId }, orderBy: { position: 'asc' } })
+    ).map((l) => l.id);
+    const [a, b] = [await vendor(), await vendor()];
+    await prisma.purchaseSettings.update({ where: { id: 1 }, data: { rfqMinQuotes: 1 } });
+    const rfqId = (
+      await as(t.purchase)
+        .post('/rfqs', {
+          projectId: p.id,
+          title: 'Cement',
+          dueDate: '2026-12-15',
+          indentLineIds: lineIds,
+          partyIds: [a, b],
+        })
+        .expect(201)
+    ).body.id as string;
+    const rfq = async () => (await as(t.purchase).get(`/rfqs/${rfqId}`).expect(200)).body;
+    await as(t.purchase)
+      .post(`/rfqs/${rfqId}/send`, { expectedUpdatedAt: (await rfq()).updatedAt })
+      .expect(201);
+    const quote = async (party: string, rates: [string, number][]) => {
+      const d = await rfq();
+      const rv = d.vendors.find((v: { partyId: string }) => v.partyId === party);
+      await as(t.purchase)
+        .post(`/rfqs/${rfqId}/quotations`, {
+          rfqVendorId: rv.id,
+          quoteDate: '2026-12-10',
+          validUntil: '2026-12-31',
+          lines: rates.map(([rate, discountBp], i) => ({
+            rfqLineId: d.lines[i].id,
+            rate,
+            discountBp,
+            gstRateBp: 1800,
+          })),
+          expectedUpdatedAt: d.updatedAt,
+        })
+        .expect(201);
+    };
+    await quote(a, [
+      ['36000', 200],
+      ['49000', 0],
+    ]);
+    await quote(b, [
+      ['37000', 0],
+      ['47000', 0],
+    ]);
+    let d = await rfq();
+    const qOf = (party: string) =>
+      d.quotations.find((q: { partyId: string }) => q.partyId === party).id;
+    await as(t.director)
+      .post(`/rfqs/${rfqId}/award`, {
+        expectedUpdatedAt: d.updatedAt,
+        lines: [
+          { rfqLineId: d.lines[0].id, quotationId: qOf(a) },
+          { rfqLineId: d.lines[1].id, quotationId: qOf(b) },
+        ],
+      })
+      .expect(201);
+    d = await rfq();
+
+    const toA = await draftPo(t.purchase, p.id, a, []);
+    const open = (
+      await as(t.purchase).get(`/purchase-orders/${toA.id}/orderable-awards`).expect(200)
+    ).body;
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({
+      rfqNumber: d.number,
+      open: '100.000',
+      rate: '36000',
+      discountBp: 200,
+      gstRateBp: 1800,
+      indentLinePosition: 1,
+    });
+    const toB = await draftPo(t.purchase, p.id, b, []);
+    const forB = (
+      await as(t.purchase).get(`/purchase-orders/${toB.id}/orderable-awards`).expect(200)
+    ).body;
+    expect(forB.map((x: { rate: string }) => x.rate)).toEqual(['47000']);
+
+    // Another vendor's award is refused; the vendor's own is copied at the awarded terms.
+    const wrong = await as(t.purchase)
+      .post(`/purchase-orders/${toA.id}/lines/from-awards`, {
+        awardIds: [forB[0].id],
+        expectedUpdatedAt: toA.updatedAt,
+      })
+      .expect(400);
+    expect(wrong.body.details[0]).toMatch(/awarded to another vendor/);
+    const added = await as(t.purchase)
+      .post(`/purchase-orders/${toA.id}/lines/from-awards`, {
+        awardIds: [open[0].id],
+        expectedUpdatedAt: toA.updatedAt,
+      })
+      .expect(201);
+    expect(added.body.lines[0]).toMatchObject({
+      quantity: '100.000',
+      rate: '36000',
+      discountBp: 200,
+      gstRateBp: 1800,
+      indentLineId: lineIds[0],
+      rfqNumber: d.number,
+    });
+    // 100 x 360 = 36,000; 2% off = 35,280; 18% GST = 6,350.40; total 41,630.40.
+    expect(added.body.total).toBe('4163040');
+    const again = await as(t.purchase)
+      .post(`/purchase-orders/${toA.id}/lines/from-awards`, {
+        awardIds: [open[0].id],
+        expectedUpdatedAt: added.body.poUpdatedAt,
+      })
+      .expect(409);
+    expect(again.body.code).toBe('PO_OVER_ORDERED');
+    expect(
+      (await as(t.purchase).get(`/purchase-orders/${toA.id}/orderable-awards`).expect(200)).body,
+    ).toEqual([]);
+
+    // The award an order uses cannot be revoked; once the draft is gone it can.
+    const refused = await as(t.director)
+      .post(`/rfqs/${rfqId}/revoke-award`, { expectedUpdatedAt: d.updatedAt, reason: 'Redo' })
+      .expect(409);
+    expect(refused.body.message).toMatch(/Purchase orders were raised from this award/);
+    await expect(prisma.rfqAward.deleteMany({ where: { rfqId } })).rejects.toThrow();
+    await as(t.purchase)
+      .delete(`/purchase-orders/${toA.id}?expectedUpdatedAt=${added.body.poUpdatedAt}`)
+      .expect(204);
+    await as(t.director)
+      .post(`/rfqs/${rfqId}/revoke-award`, { expectedUpdatedAt: d.updatedAt, reason: 'Redo' })
+      .expect(201);
   });
 });
 

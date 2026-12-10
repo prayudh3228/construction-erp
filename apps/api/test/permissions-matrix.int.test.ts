@@ -317,6 +317,26 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'GET /api/admin/settings/purchase': 'settings:view',
   'PUT /api/admin/settings/purchase': 'settings:edit',
   'GET /api/materials': 'indents:view',
+  'GET /api/rfqs': 'rfqs:view',
+  'GET /api/rfqs/export': 'rfqs:export',
+  'GET /api/rfqs/available-lines': 'rfqs:view',
+  'GET /api/rfqs/vendor-options': 'rfqs:view',
+  'POST /api/rfqs': 'rfqs:create',
+  'GET /api/rfqs/:id': 'rfqs:view',
+  'GET /api/rfqs/:id/export': 'rfqs:export',
+  'PATCH /api/rfqs/:id': 'rfqs:create',
+  'POST /api/rfqs/:id/lines': 'rfqs:create',
+  'DELETE /api/rfqs/:id/lines/:lineId': 'rfqs:create',
+  'POST /api/rfqs/:id/vendors': 'rfqs:create',
+  'DELETE /api/rfqs/:id/vendors/:vendorId': 'rfqs:create',
+  'POST /api/rfqs/:id/send': 'rfqs:create',
+  'POST /api/rfqs/:id/quotations': 'rfqs:edit',
+  'PUT /api/rfqs/:id/quotations/:quotationId': 'rfqs:edit',
+  'DELETE /api/rfqs/:id/quotations/:quotationId': 'rfqs:edit',
+  'POST /api/rfqs/:id/award': 'rfqs:approve',
+  'POST /api/rfqs/:id/revoke-award': 'rfqs:approve',
+  'POST /api/rfqs/:id/cancel': 'rfqs:edit',
+  'DELETE /api/rfqs/:id': 'rfqs:delete',
   'GET /api/purchase-orders': 'purchase_orders:view',
   'GET /api/purchase-orders/export': 'purchase_orders:export',
   'GET /api/purchase-orders/orderable-indents': 'purchase_orders:create',
@@ -325,6 +345,8 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'PATCH /api/purchase-orders/:id': 'purchase_orders:create',
   'POST /api/purchase-orders/:id/lines': 'purchase_orders:create',
   'POST /api/purchase-orders/:id/lines/from-indent': 'purchase_orders:create',
+  'GET /api/purchase-orders/:id/orderable-awards': 'purchase_orders:create',
+  'POST /api/purchase-orders/:id/lines/from-awards': 'purchase_orders:create',
   'PATCH /api/purchase-orders/:id/lines/:lineId': 'purchase_orders:create',
   'DELETE /api/purchase-orders/:id/lines/:lineId': 'purchase_orders:create',
   'POST /api/purchase-orders/:id/submit': 'purchase_orders:create',
@@ -411,6 +433,8 @@ describe('every real route', () => {
         .replace(':accountId', ZERO_ID)
         .replace(':itemId', ZERO_ID)
         .replace(':lineId', ZERO_ID)
+        .replace(':vendorId', ZERO_ID)
+        .replace(':quotationId', ZERO_ID)
         .replace(':key', 'zz_no_such_role');
       for (const role of SYSTEM_ROLES) {
         const token = tokens.get(role.key)!;

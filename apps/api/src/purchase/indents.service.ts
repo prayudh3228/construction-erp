@@ -1395,6 +1395,24 @@ export class IndentsService {
         );
       }
       this.assertFresh(row, req.expectedUpdatedAt);
+      // Phase 11: lines on a live RFQ (draft, out for quotes, or awarded) keep the indent.
+      const onRfq = await tx.rfqLine.findFirst({
+        where: {
+          indentLine: { indentId: id },
+          OR: [
+            { rfq: { status: { in: ['DRAFT', 'SENT'] } } },
+            { rfq: { status: 'AWARDED' }, award: { isNot: null } },
+          ],
+        },
+        include: { rfq: { select: { number: true } } },
+      });
+      if (onRfq) {
+        throw apiError(
+          HttpStatus.CONFLICT,
+          INDENT_ERROR_CODES.locked,
+          `Lines of this indent are on ${onRfq.rfq.number ?? 'a draft RFQ'}. Take them off, cancel that RFQ or revoke its award first.`,
+        );
+      }
       if (row.status === 'APPROVED') {
         const orders = await liveOrdersOfIndent(tx, id);
         if (orders.length) {

@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   type AcknowledgePoRequest,
+  type AddPoLinesFromAwardsRequest,
   type AddPoLinesFromIndentRequest,
   type AddPoLinesRequest,
   addDays,
@@ -24,6 +25,8 @@ import {
   type IssuePoRequest,
   normalizeUnit,
   openQuantity,
+  quantityExceeds,
+  type OrderableAwardView,
   type OrderableIndentView,
   type OverBudgetRule,
   type Paise,
@@ -84,6 +87,7 @@ type Db = Tx | PrismaService;
 type LineRow = PurchaseOrderLine & {
   costCode?: { code: string; name: string } | null;
   indentLine?: { position: number; indent: { number: string | null } } | null;
+  rfqAward?: { rfq: { number: string | null } } | null;
 };
 type Row = PurchaseOrder & {
   project: { code: string; name: string };
@@ -125,6 +129,7 @@ const WITH_HEAD = {
 const WITH_LINE = {
   costCode: { select: { code: true, name: true } },
   indentLine: { select: { position: true, indent: { select: { number: true } } } },
+  rfqAward: { select: { rfq: { select: { number: true } } } },
 } as const;
 
 export function poNotFound() {
@@ -200,6 +205,8 @@ function toLineView(r: LineRow): PoLineView {
     indentLineId: r.indentLineId,
     indentNumber: r.indentLine?.indent.number ?? null,
     indentLinePosition: r.indentLine?.position ?? null,
+    rfqAwardId: r.rfqAwardId,
+    rfqNumber: r.rfqAward?.rfq.number ?? null,
     remarks: r.remarks,
   };
 }
@@ -544,7 +551,7 @@ export class PurchaseOrdersService {
   /** Line rows to insert (normalised unit, three-decimal quantity, money), or problems. */
   private lineData(
     codes: Map<string, { usable: boolean }>,
-    lines: readonly (PoLineInput & { indentLineId?: string | null })[],
+    lines: readonly (PoLineInput & { indentLineId?: string | null; rfqAwardId?: string | null })[],
     startAt: number,
     supply: SupplyType,
     problems: string[],
@@ -572,6 +579,7 @@ export class PurchaseOrdersService {
         ...money,
         costCodeId: l.costCodeId,
         indentLineId: l.indentLineId ?? null,
+        rfqAwardId: l.rfqAwardId ?? null,
         remarks: l.remarks ?? null,
       };
     });
@@ -1406,6 +1414,176 @@ export class PurchaseOrdersService {
           entityLabel: this.label(row),
           projectId: row.projectId,
           details: { added: data.length, indentId: indent.id, indentNumber: indent.number },
+        },
+        tx,
+      );
+      return {
+        lines: await this.linesAfter(tx, id, start),
+        poUpdatedAt: saved.updatedAt.toISOString(),
+        total: saved.totalPaise.toString(),
+      };
+    });
+  }
+
+  /** Awarded RFQ lines of this draft's project and vendor with something still open to order. */
+  async orderableAwards(auth: Authenticated, id: string): Promise<OrderableAwardView[]> {
+    const row = await this.find(this.prisma, auth, id);
+    if (!row.vendorId) return [];
+    const awards = await this.prisma.rfqAward.findMany({
+      where: {
+        rfq: { projectId: row.projectId, status: 'AWARDED' },
+        quotation: { rfqVendor: { partyId: row.vendorId } },
+      },
+      include: {
+        rfq: { select: { number: true, awardedAt: true } },
+        rfqLine: {
+          include: {
+            indentLine: {
+              include: {
+                indent: { select: { number: true, status: true } },
+                costCode: { select: { code: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 500,
+    });
+    const usable = awards.filter((a) => a.rfqLine.indentLine.indent.status === 'APPROVED');
+    const lineIds = usable.map((a) => a.rfqLine.indentLineId);
+    const elsewhere = await orderedByIndentLine(this.prisma, lineIds, id);
+    const here = this.orderedHere(
+      await this.prisma.purchaseOrderLine.findMany({ where: { poId: id } }),
+    );
+    const out: OrderableAwardView[] = [];
+    for (const a of usable) {
+      const il = a.rfqLine.indentLine;
+      const open = this.awardOpen(a.quantity, il.quantity, il.id, elsewhere, here);
+      if (quantityUnits(open).units <= 0n) continue;
+      out.push({
+        id: a.id,
+        rfqId: a.rfqId,
+        rfqNumber: a.rfq.number ?? '',
+        awardedAt: (a.rfq.awardedAt ?? a.createdAt).toISOString(),
+        indentNumber: il.indent.number ?? '',
+        indentLinePosition: il.position,
+        description: il.description,
+        unit: il.unit,
+        awardedQuantity: qtyOf(a.quantity),
+        open,
+        rate: a.ratePaise.toString(),
+        discountBp: a.discountBp,
+        gstRateBp: a.gstRateBp,
+        costCode: il.costCode?.code ?? null,
+      });
+    }
+    return out;
+  }
+
+  /** What an award can still order: the smaller of the awarded quantity and the indent line's open. */
+  private awardOpen(
+    awarded: Prisma.Decimal,
+    indentQty: Prisma.Decimal,
+    indentLineId: string,
+    elsewhere: Map<string, string>,
+    here: Map<string, string>,
+  ): string {
+    const used = addQuantities(elsewhere.get(indentLineId) ?? '0', here.get(indentLineId) ?? '0');
+    const fromIndent = openQuantity(qtyOf(indentQty), used);
+    const fromAward = openQuantity(qtyOf(awarded), used);
+    return quantityExceeds(fromAward, fromIndent) ? fromIndent : fromAward;
+  }
+
+  async addFromAwards(
+    auth: Authenticated,
+    id: string,
+    req: AddPoLinesFromAwardsRequest,
+  ): Promise<PoLineChangeResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = await this.lockDraft(tx, auth, id, req.expectedUpdatedAt);
+      if (!row.vendorId) {
+        throw invalid(['awardIds: Choose the vendor first; awards are ordered from their vendor.']);
+      }
+      const ids = [...new Set(req.awardIds)];
+      const awards = await tx.rfqAward.findMany({
+        where: { id: { in: ids } },
+        include: {
+          rfq: { select: { id: true, number: true, projectId: true, status: true } },
+          quotation: { select: { rfqVendor: { select: { partyId: true } } } },
+          rfqLine: { include: { indentLine: { include: { indent: true } } } },
+        },
+      });
+      const problems: string[] = [];
+      if (awards.length !== ids.length) problems.push('awardIds: Some awarded lines do not exist.');
+      for (const a of awards) {
+        const where = `${a.rfq.number ?? 'RFQ'}, line of indent ${a.rfqLine.indentLine.indent.number ?? ''}`;
+        if (a.rfq.projectId !== row.projectId || a.rfq.status !== 'AWARDED') {
+          problems.push(`awardIds: ${where} is not an award of this project.`);
+        } else if (a.quotation.rfqVendor.partyId !== row.vendorId) {
+          problems.push(`awardIds: ${where} was awarded to another vendor.`);
+        } else if (a.rfqLine.indentLine.indent.status !== 'APPROVED') {
+          problems.push(`awardIds: ${where}: the indent is no longer approved.`);
+        }
+      }
+      if (problems.length) throw invalid(problems);
+      // Keep the order the RFQ lists them in.
+      awards.sort((x, y) =>
+        x.rfqId === y.rfqId ? x.rfqLine.position - y.rfqLine.position : x.rfqId < y.rfqId ? -1 : 1,
+      );
+      const current = await tx.purchaseOrderLine.findMany({ where: { poId: id } });
+      const here = this.orderedHere(current);
+      const elsewhere = await orderedByIndentLine(
+        tx,
+        awards.map((a) => a.rfqLine.indentLineId),
+        id,
+      );
+      const inputs: (PoLineInput & { indentLineId: string; rfqAwardId: string })[] = [];
+      for (const a of awards) {
+        const il = a.rfqLine.indentLine;
+        const open = this.awardOpen(a.quantity, il.quantity, il.id, elsewhere, here);
+        if (quantityUnits(open).units <= 0n) continue;
+        // Two awards cannot share an indent line, but count what this call adds all the same.
+        here.set(il.id, addQuantities(here.get(il.id) ?? '0', open));
+        inputs.push({
+          costCodeId: il.costCodeId,
+          description: il.description,
+          unit: il.unit,
+          quantity: open,
+          rate: a.ratePaise.toString(),
+          discountBp: a.discountBp,
+          gstRateBp: a.gstRateBp,
+          remarks: il.remarks,
+          indentLineId: il.id,
+          rfqAwardId: a.id,
+        });
+      }
+      if (inputs.length === 0) {
+        throw conflict(
+          PO_ERROR_CODES.overOrdered,
+          'Everything on those awarded lines is already ordered or on this order.',
+        );
+      }
+      const start = await this.assertRoom(tx, id, inputs.length);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(${COST_CODE_LOCK})`;
+      const codes = await this.codesOf(tx, row.projectId);
+      const data = this.lineData(codes, inputs, start, row.supplyType as SupplyType, []);
+      for (const d of data) {
+        if (d.costCodeId && !codes.get(d.costCodeId)?.usable) d.costCodeId = null;
+      }
+      await tx.purchaseOrderLine.createMany({ data: data.map((d) => ({ ...d, poId: id })) });
+      const saved = await this.recompute(tx, id);
+      const rfqNumbers = [...new Set(awards.map((a) => a.rfq.number ?? ''))].join(', ');
+      await this.audit.record(
+        {
+          event: 'po.updated',
+          area: 'purchase_orders',
+          summary: `Added ${data.length} line${data.length === 1 ? '' : 's'} from ${rfqNumbers} to ${this.label(row)}`,
+          entityType: 'purchase_order',
+          entityId: id,
+          entityLabel: this.label(row),
+          projectId: row.projectId,
+          details: { added: data.length, awardIds: inputs.map((i) => i.rfqAwardId), rfqNumbers },
         },
         tx,
       );
