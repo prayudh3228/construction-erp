@@ -590,9 +590,9 @@ export const poSummarySchema = z.object({
   expectedDelivery: z.string(),
   deliveryState: z.enum(['none', 'on_time', 'due_soon', 'overdue']),
   /** Paise. */
-  taxable: z.string(),
-  tax: z.string(),
-  total: z.string(),
+  taxable: z.string().nullable(),
+  tax: z.string().nullable(),
+  total: z.string().nullable(),
   lineCount: z.number().int(),
   overBudget: z.boolean().nullable(),
   /** The PO date: set at submission (the date the limits and GST list are read for). */
@@ -621,7 +621,7 @@ export const poLineViewSchema = z.object({
   unit: z.string(),
   quantity: z.string(),
   rate: z.string().nullable(),
-  discountBp: z.number().int(),
+  discountBp: z.number().int().nullable(),
   gstRateBp: z.number().int().nullable(),
   /** Paise; null while the rate is missing. */
   taxable: z.string().nullable(),
@@ -647,7 +647,7 @@ export const poBudgetRowViewSchema = z.object({
   name: z.string().nullable(),
   budget: z.string().nullable(),
   committed: z.string().nullable(),
-  thisOrder: z.string(),
+  thisOrder: z.string().nullable(),
   remaining: z.string().nullable(),
   status: z.enum(['within', 'over', 'no_budget']),
 });
@@ -704,7 +704,7 @@ export type PoHistoryEntry = z.infer<typeof poHistoryEntrySchema>;
 export const poRevisionViewSchema = z.object({
   revision: z.number().int(),
   /** The approved total of the revision that was replaced. */
-  total: z.string(),
+  total: z.string().nullable(),
   reason: z.string(),
   createdByName: z.string().nullable(),
   createdAt: z.string(),
@@ -725,9 +725,9 @@ export const poDetailSchema = poSummarySchema.extend({
   placeOfSupply: z.string().nullable(),
   /** False when the vendor's state or the place of supply is unknown (treated as within). */
   vendorStateKnown: z.boolean(),
-  cgst: z.string(),
-  sgst: z.string(),
-  igst: z.string(),
+  cgst: z.string().nullable(),
+  sgst: z.string().nullable(),
+  igst: z.string().nullable(),
   vendor: poPartyBlockSchema.nullable(),
   /** Our company, for the printed order. */
   company: poPartyBlockSchema,

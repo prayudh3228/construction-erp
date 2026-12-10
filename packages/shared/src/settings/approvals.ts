@@ -34,6 +34,7 @@ export interface ApprovalSubjectInfo {
 export const APPROVAL_SUBJECTS: readonly ApprovalSubjectInfo[] = [
   { key: 'indent', label: 'Indents', module: 'indents', phase: 10 },
   { key: 'purchase_order', label: 'Purchase orders', module: 'purchase_orders', phase: 12 },
+  { key: 'hire_agreement', label: 'Hire agreements', module: 'hire', phase: 15 },
   { key: 'vendor_bill', label: 'Vendor bills', module: 'bills_payments', phase: 16 },
   { key: 'payment', label: 'Payments', module: 'bills_payments', phase: 16 },
   { key: 'journal', label: 'Manual journals', module: 'journals', phase: 17 },
@@ -313,7 +314,15 @@ export const DEFAULT_APPROVAL_POLICIES: Record<string, ApprovalPolicy> = {
   purchase_order: {
     mode: 'single',
     selfApproval: false,
-    levels: [{ roleKey: 'director', upTo: null }],
+    levels: [{ roleKey: 'purchase', upTo: null }],
+  },
+  hire_agreement: {
+    mode: 'single',
+    selfApproval: false,
+    levels: [
+      { roleKey: 'stores', upTo: rupeesToPaise(5_00_000) },
+      { roleKey: 'director', upTo: null },
+    ],
   },
   vendor_bill: {
     mode: 'single',

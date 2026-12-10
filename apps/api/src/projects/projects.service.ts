@@ -339,6 +339,16 @@ export class ProjectsService {
       const row = await this.visible(tx, auth, id, true);
       this.assertFresh(row, req.expectedUpdatedAt);
       const before = toProjectDetail(row);
+      if (req.status === 'completed') {
+        const closeout = await tx.projectClosure.findUnique({ where: { projectId: id } });
+        if (closeout?.status !== 'APPROVED') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            'PROJECT_CLOSURE_REQUIRED',
+            'An approved project closeout checklist is required before completion.',
+          );
+        }
+      }
       const today = this.today();
       const date = req.date ?? today;
       const problem = statusChangeProblem(

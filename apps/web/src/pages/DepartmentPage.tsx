@@ -402,7 +402,28 @@ interface DepartmentLink {
     | '/schedules'
     | '/indents'
     | '/rfqs'
-    | '/purchase-orders';
+    | '/purchase-orders'
+    | '/goods-receipts'
+    | '/stock-movements'
+    | '/hire-agreements'
+    | '/bills-payments'
+    | '/journals'
+    | '/invoice-scans'
+    | '/tds'
+    | '/gst'
+    | '/site-funds'
+    | '/tally'
+    | '/hr'
+    | '/payroll'
+    | '/labour-contractors'
+    | '/employee-exits'
+    | '/site'
+    | '/sales'
+    | '/quality'
+    | '/safety'
+    | '/legal'
+    | '/project-closure'
+    | '/reports';
   button: string;
 }
 
@@ -419,6 +440,22 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
   };
   const byDepartment: Record<string, DepartmentLink[]> = {
     planning: [
+      {
+        show: session?.can('projects', 'view'),
+        id: 'dashboard-heading',
+        title: 'Dashboards and reports',
+        text: 'See assigned-project schedule, compliance and approval counts.',
+        to: '/reports',
+        button: 'Open dashboard',
+      },
+      {
+        show: session?.can('projects', 'view'),
+        id: 'project-closure-heading',
+        title: 'Project closure',
+        text: 'Prepare a closeout checklist for review before marking a project complete.',
+        to: '/project-closure',
+        button: 'Open project closure',
+      },
       {
         show: session?.can('projects', 'view'),
         id: 'project-master-heading',
@@ -460,7 +497,145 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         button: 'Open schedules',
       },
     ],
-    finance: [partyMaster],
+    sales: [
+      {
+        show: session?.can('sales', 'view'),
+        id: 'sales-heading',
+        title: 'Sales CRM',
+        text: 'Track enquiries, development units, bookings and recorded collections.',
+        to: '/sales',
+        button: 'Open Sales',
+      },
+    ],
+    quality: [
+      {
+        show: session?.can('quality', 'view'),
+        id: 'quality-register-heading',
+        title: 'Quality register',
+        text: 'Track inspections, tests, defects and corrective actions by project.',
+        to: '/quality',
+        button: 'Open quality register',
+      },
+    ],
+    safety: [
+      {
+        show: session?.can('safety', 'view'),
+        id: 'safety-register-heading',
+        title: 'Safety register',
+        text: 'Track incidents, toolbox talks, permits and follow-up actions.',
+        to: '/safety',
+        button: 'Open safety register',
+      },
+    ],
+    legal: [
+      {
+        show: session?.can('legal', 'view'),
+        id: 'legal-register-heading',
+        title: 'Legal and compliance',
+        text: 'Track licences, approvals, insurance and expiry dates.',
+        to: '/legal',
+        button: 'Open legal register',
+      },
+    ],
+    finance: [
+      partyMaster,
+      {
+        show: session?.can('tax', 'view'),
+        id: 'gst-credit-heading',
+        title: 'GST input tax credit',
+        text: 'Review supplier bill tax against your purchase statement and prepare monthly working papers.',
+        to: '/gst',
+        button: 'Open GST register',
+      },
+      {
+        show: session?.can('tax', 'view'),
+        id: 'tds-register-heading',
+        title: 'TDS register',
+        text: 'Track supplier TDS withholding and record tax challan deposits by tax year.',
+        to: '/tds',
+        button: 'Open TDS register',
+      },
+      {
+        show: session?.can('site_funds', 'view'),
+        id: 'site-funds-heading',
+        title: 'Site funds',
+        text: 'Request, approve, issue and reconcile project site advances.',
+        to: '/site-funds',
+        button: 'Open site funds',
+      },
+      {
+        show: session?.can('tally', 'view'),
+        id: 'tally-heading',
+        title: 'Tally integration',
+        text: 'Import opening balances, map the general ledger and export journals for Tally.',
+        to: '/tally',
+        button: 'Open Tally integration',
+      },
+      {
+        show: session?.can('employees', 'view') || session?.can('attendance', 'view'),
+        id: 'hr-heading',
+        title: 'Employees, attendance and leave',
+        text: 'Maintain the employee directory, daily attendance and leave requests.',
+        to: '/hr',
+        button: 'Open HR',
+      },
+      {
+        show: session?.can('payroll', 'view'),
+        id: 'payroll-heading',
+        title: 'Payroll',
+        text: 'Maintain dated pay, calculate monthly runs, route approval and record payment.',
+        to: '/payroll',
+        button: 'Open payroll',
+      },
+      {
+        show: session?.can('labour_contractors', 'view'),
+        id: 'labour-contractors-heading',
+        title: 'Labour contractors',
+        text: 'Record contractor muster summaries, approvals, deductions and manual payments.',
+        to: '/labour-contractors',
+        button: 'Open labour contractors',
+      },
+      {
+        show: session?.can('employees', 'view'),
+        id: 'employee-exits-heading',
+        title: 'Employee exits',
+        text: 'Track clearances, final settlement and employee deactivation.',
+        to: '/employee-exits',
+        button: 'Open employee exits',
+      },
+      {
+        show: session?.can('site_reports', 'view'),
+        id: 'site-reports-heading',
+        title: 'Site reports',
+        text: 'Record daily workforce, work completed, measurements, delays and safety notes.',
+        to: '/site',
+        button: 'Open site reports',
+      },
+      {
+        show: session?.can('journals', 'view'),
+        id: 'journals-heading',
+        title: 'Journals',
+        text: 'Prepare double-entry journals, route them for approval and review the trial balance.',
+        to: '/journals',
+        button: 'Open journals',
+      },
+      {
+        show: session?.can('bills_payments', 'view'),
+        id: 'invoice-scans-heading',
+        title: 'Invoice scan',
+        text: 'Capture supplier invoices, review browser OCR suggestions and create bill drafts.',
+        to: '/invoice-scans',
+        button: 'Open invoice scan',
+      },
+      {
+        show: session?.can('bills_payments', 'view'),
+        id: 'bills-payments-heading',
+        title: 'Bills and payments',
+        text: 'Register supplier invoices, approve bills and prepare payment vouchers.',
+        to: '/bills-payments',
+        button: 'Open bills and payments',
+      },
+    ],
     purchase: [
       {
         show: session?.can('indents', 'view'),
@@ -487,6 +662,32 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         button: 'Open purchase orders',
       },
       partyMaster,
+    ],
+    stores: [
+      {
+        show: session?.can('stock', 'view'),
+        id: 'goods-receipts-heading',
+        title: 'Goods receipts and stock',
+        text: 'Record vendor deliveries against issued orders and see accepted stock by location.',
+        to: '/goods-receipts',
+        button: 'Open goods receipts',
+      },
+      {
+        show: session?.can('stock', 'view'),
+        id: 'stock-movements-heading',
+        title: 'Issues and transfers',
+        text: 'Issue material to site teams and transfer it between project locations.',
+        to: '/stock-movements',
+        button: 'Open issues and transfers',
+      },
+      {
+        show: session?.can('hire', 'view'),
+        id: 'hire-agreements-heading',
+        title: 'Hired items',
+        text: 'Approve equipment hire, track active use, record returns and close agreements.',
+        to: '/hire-agreements',
+        button: 'Open hire agreements',
+      },
     ],
   };
   const links = (byDepartment[departmentId] ?? []).filter((l) => l.show);

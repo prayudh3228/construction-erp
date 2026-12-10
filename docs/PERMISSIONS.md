@@ -44,7 +44,7 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | **Planning**                 |       |          |         |        |          |        |          |                |                 |       |       |
 | Project master               | V     | VCEAX    | V       | V      | V        | V      | VCEX     | VCEX           | VCEX            | V     | V     |
 | Cost codes                   |       | VAX      | V       | V      | V        | V      | VCEDX    | VCEDX          | VCEDX           | V     |       |
-| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     | V     |
+| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | VC    | V     |
 | Estimates and budget         |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           |       |       |
 | Tender pricing ★             |       | VAX      |         |        |          |        | VCEX     | VCEX           | VCEX            |       |       |
 | Schedule                     |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     |       |

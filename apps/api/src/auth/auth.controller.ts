@@ -31,7 +31,7 @@ import { z } from 'zod';
 import { apiError, parseBody } from '../common/api-error';
 import { ENV } from '../config/config.module';
 import { type Env, cookieSecure } from '../config/env';
-import { AttemptLimiter } from './attempt-limiter';
+import { DatabaseAttemptLimiter } from './database-attempt-limiter';
 import { tokenFromRequest } from './auth.guard';
 import { type Authenticated, AuthService, type RequestMeta } from './auth.service';
 import { clientKind } from './client-header.middleware';
@@ -53,7 +53,7 @@ const demoLoginSchema = z.object({ username: z.string().trim().min(1).max(120) }
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
-    private readonly limiter: AttemptLimiter,
+    private readonly limiter: DatabaseAttemptLimiter,
     private readonly mfa: MfaService,
     @Inject(ENV) private readonly env: Env,
   ) {}
@@ -65,7 +65,7 @@ export class AuthController {
    */
   private async throttled<T>(req: Request, action: () => Promise<T>): Promise<T> {
     const key = req.ip ?? 'unknown';
-    if (this.limiter.isBlocked(key)) {
+    if (await this.limiter.isBlocked(key)) {
       throw apiError(
         HttpStatus.TOO_MANY_REQUESTS,
         AUTH_ERROR_CODES.tooManyAttempts,
@@ -76,7 +76,7 @@ export class AuthController {
       return await action();
     } catch (error) {
       const status = error instanceof HttpException ? error.getStatus() : 500;
-      if (status === 400 || status === 401) this.limiter.recordFailure(key);
+      if (status === 400 || status === 401) await this.limiter.recordFailure(key);
       throw error;
     }
   }

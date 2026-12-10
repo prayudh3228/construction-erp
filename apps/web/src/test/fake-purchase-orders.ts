@@ -554,7 +554,7 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
   private changeResult = async (row: Row): Promise<PoLineChangeResult> => ({
     lines: await this.lineViews(row),
     poUpdatedAt: row.updatedAt,
-    total: this.summary(row).total,
+    total: this.summary(row).total ?? '0',
   });
 
   private async detailOf(row: Row): Promise<PoDetail> {
@@ -612,8 +612,8 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
       (row.status === 'cancelled' && !row.approvedAt)
         ? null
         : {
-            amount: s.total,
-            routeAmount: row.top ? '100000000000' : s.total,
+            amount: s.total ?? '0',
+            routeAmount: row.top ? '100000000000' : (s.total ?? '0'),
             topApproverForBudget: row.top,
             date: row.poDate,
             mode: 'single',

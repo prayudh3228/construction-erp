@@ -1,0 +1,11 @@
+CREATE TYPE labour_statement_status AS ENUM ('DRAFT','SUBMITTED','APPROVED','PAID');
+CREATE TABLE labour_statements (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), number text NOT NULL UNIQUE, project_id uuid NOT NULL REFERENCES projects(id) ON DELETE RESTRICT, contractor_id uuid NOT NULL REFERENCES parties(id) ON DELETE RESTRICT,
+ period text NOT NULL CHECK(period ~ '^20[0-9]{2}-(0[1-9]|1[0-2])$'), status labour_statement_status NOT NULL DEFAULT 'DRAFT', worker_days integer NOT NULL CHECK(worker_days > 0), gross_paise bigint NOT NULL CHECK(gross_paise >= 0), deduction_paise bigint NOT NULL CHECK(deduction_paise >= 0 AND deduction_paise <= gross_paise), net_paise bigint NOT NULL CHECK(net_paise = gross_paise-deduction_paise), lines jsonb NOT NULL CHECK(jsonb_typeof(lines)='array'), note text,
+ created_by_id uuid NOT NULL, created_by_name text NOT NULL, submitted_by_id uuid, submitted_by_name text, approved_by_id uuid, approved_by_name text, paid_by_id uuid, paid_by_name text, created_at timestamptz(3) NOT NULL DEFAULT now(), updated_at timestamptz(3) NOT NULL DEFAULT now(), UNIQUE(project_id,contractor_id,period)
+);
+CREATE INDEX labour_statements_project_period_idx ON labour_statements(project_id,period);
+CREATE FUNCTION guard_labour_statement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+ IF OLD.number IS DISTINCT FROM NEW.number OR OLD.project_id IS DISTINCT FROM NEW.project_id OR OLD.contractor_id IS DISTINCT FROM NEW.contractor_id OR OLD.period IS DISTINCT FROM NEW.period OR OLD.worker_days IS DISTINCT FROM NEW.worker_days OR OLD.gross_paise IS DISTINCT FROM NEW.gross_paise OR OLD.deduction_paise IS DISTINCT FROM NEW.deduction_paise OR OLD.net_paise IS DISTINCT FROM NEW.net_paise OR OLD.lines IS DISTINCT FROM NEW.lines OR OLD.created_by_id IS DISTINCT FROM NEW.created_by_id OR OLD.created_by_name IS DISTINCT FROM NEW.created_by_name THEN RAISE EXCEPTION 'Labour statement content is immutable'; END IF;
+ IF NOT ((OLD.status='DRAFT' AND NEW.status='SUBMITTED') OR (OLD.status='SUBMITTED' AND NEW.status='APPROVED') OR (OLD.status='APPROVED' AND NEW.status='PAID')) THEN RAISE EXCEPTION 'Invalid labour statement transition'; END IF; RETURN NEW; END $$;
+CREATE TRIGGER labour_statement_guard BEFORE UPDATE ON labour_statements FOR EACH ROW EXECUTE FUNCTION guard_labour_statement();

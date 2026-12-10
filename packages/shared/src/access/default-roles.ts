@@ -234,7 +234,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       quality: 'vce',
       safety: 'vce',
       schedule: 'v',
-      documents: 'v',
+      documents: 'vc',
       projects: 'v',
       cost_codes: 'v',
     }),

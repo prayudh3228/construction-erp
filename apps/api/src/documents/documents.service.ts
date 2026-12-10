@@ -32,6 +32,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { DocumentSettingsService } from './document-settings.service';
 import { folderNotFound, FoldersService } from './folders.service';
 import { DOCUMENT_STORAGE, type DocumentStorage, newStorageKey } from './storage';
+import { FileScanner } from './file-scanner';
 
 type Row = DocumentRow & { versions: VersionRow[] };
 
@@ -97,6 +98,7 @@ export class DocumentsService {
     private readonly folders: FoldersService,
     private readonly settings: DocumentSettingsService,
     @Inject(DOCUMENT_STORAGE) private readonly storage: DocumentStorage,
+    private readonly scanner: FileScanner,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
@@ -181,6 +183,7 @@ export class DocumentsService {
   ): Promise<T> {
     const key = newStorageKey(this.clock.now());
     try {
+      await this.scanner.scan(file.data);
       await this.storage.put(key, file.data);
     } catch (e) {
       this.logger.error(`Could not store a document: ${(e as Error).message}`);

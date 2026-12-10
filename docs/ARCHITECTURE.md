@@ -165,13 +165,104 @@ A TypeScript monorepo (pnpm workspaces + Turborepo) with three apps and two pack
 - **Web:** `/purchase-orders` (list, filters, New purchase order), `/purchase-orders/$poId` (lines, add from indent or RFQ award, budget check, approval, send/accept/reschedule, revisions, history), `/purchase-orders/$poId/print` (standalone printable page), Admin > Settings > Purchase (PO rule, due-soon days, standard terms, GST rate lists), Purchase orders card, "Ordered" column on indents.
 - **Later phases:** `PurchaseOrdersService` is exported. Stores (13) receives against PO lines and should move a PO's commitment from ordered to received; until then closed POs commit their full amount. Party merges set `erp.party_merge` to move POs.
 
+## Hired items (Phase 15)
+
+- **Shared** (`packages/shared/src/hire/hire.ts`): hire agreement and log schemas, lifecycle types, integer-paise estimated amount helper, and API views.
+- **API** (`apps/api/src/hire`): `/api/hire-agreements` supports project-scoped list/detail, vendor options, draft, submit, multi-step approval, return, delivery, usage logs, equipment return and close. `HireSettingsService` exposes editable terms at `/api/admin/settings/hire`; permissions and project visibility are enforced on the server. Hire approval uses `ApprovalRulesService` and numbering uses `NumberingService`.
+- **Web:** `/hire-agreements` and the Stores Department card; Admin > Settings > Purchase contains hire default terms, while the approval limits and numbering series use existing Admin settings.
+- Hire tracking does not post an accounting bill. Accounts phase 16 will record the invoice, GST and payment against the supplier.
+
+## Vendor bills and payments (Phase 16)
+
+- **Shared** (`packages/shared/src/accounts/bills-payments.ts`): request validation and view types for vendor bills and payment allocations, using integer paise strings and decimal quantities.
+- **API** (`apps/api/src/accounts`): `/api/vendor-bills` and `/api/payments` list, create, edit drafts, submit, approve or return, and record a payment as paid. `/api/vendor-bills/match-options` exposes only projects visible to the caller plus posted receipt quantities not yet billed. API checks are backed by transactions and database guards; receipt lines are row-locked at bill submission and bills are row-locked when payment vouchers reserve or pay balances.
+- Vendor GST is checked against the Admin-managed dated rate list for non-PO bills. PO-backed bills use the issued PO's rate, discount, GST rate and supply type. Each amount uses the shared paise helpers.
+- **Web:** `/bills-payments` on Finance shows bill registration, approvals, partial/multi-bill payment allocations and the payment release record. Approval limits and number series use existing Admin settings.
+- This phase records bills and payment allocations; it does not send money, post journals, or reconcile bank statements. Phase 19 adds demo TDS withholding and deposit records; statutory TDS/GST form generation remains outside this workflow.
+- Phase 19 provides `/api/admin/settings/tds` for dated, Admin-editable rules, records withholding when a payment is marked paid, and exposes `/api/tds/register` and `/api/tds/deposits` to Finance users with tax access.
+- Phase 20 provides `/api/gst/credit-register` and Finance review updates. Approved vendor bills receive immutable GST split and GSTIN snapshots. Eligible credit requires the reviewer-entered supplier-statement tax in paise to match the bill total. `/gst` is a working paper only; no portal filing or statutory determination is made.
+
+## Journals (Phase 17)
+
+- **Shared** (`packages/shared/src/journals`): balanced line validation (paise strings plus `bigint`), account types, statuses, list and Admin chart schemas, and API view types.
+- **API** (`apps/api/src/journals`): `/api/journals` create, edit draft, submit, approve or return; `/api/journals/trial-balance`; `/api/admin/settings/journals/accounts`. It uses dated approval rules and journal numbering, writes audit events in the transaction and checks project assignment for every project-coded line and report.
+- **Database:** `journal_accounts`, manual voucher headers/lines and approval snapshots. Triggers enforce one-sided line amounts, lock lines after submission and preserve approval history. Approved journals are immutable.
+- **Web:** Finance > Journals for voucher entry, approvals, day book and trial balance; Admin > Company settings > Accounts for the demo chart. Chart accounts remain editable by Admin.
+- **Scope:** the reports aggregate approved manual journals. Accounts phases later connect source documents and Tally balances; verify the demo chart and approval limits with the company's CA before go-live.
+
+## Invoice scans (Phase 18)
+
+- **Shared** (`packages/shared/src/invoice-scan`): OCR language options, capture/review schemas, and scan/settings view types.
+- **Web:** Finance > Invoice scan uploads the original image/PDF to a project document folder, renders scanned PDF pages locally with PDF.js, and recognizes text locally with Tesseract.js. It suggests invoice number, date and total, then presents the original file and extracted text beside editable review fields. A reviewed capture can create a non-PO vendor bill draft through the Phase 16 service. Admin > Company settings > Invoice scan controls the language used by the next browser OCR run.
+- **API/database:** `/api/invoice-scans` and `/api/admin/settings/invoice-scan` enforce Bills and Settings permissions and project assignment. The original file is stored by the existing project document service; scan rows link to the exact document version and keep OCR/review history data. Bill creation uses the standard dated GST list, vendor checks and duplicate invoice guard.
+- **Privacy/limits:** the browser may download pinned OCR code and language data from jsDelivr; invoice bytes are not sent to that CDN. OCR suggestions require human review. The scanned PDF rendering limit is 20 pages. This phase creates a non-PO bill draft only; PO matching, advanced line extraction and statutory validation remain in Accounts.
+
+## GST and site funds (Phases 20–21)
+
+- GST input-credit working papers snapshot approved bill GST amounts and GSTIN. Finance records the supplier statement match and amount; marking eligible requires an exact tax total match. This is a demo validation, not a statutory eligibility determination or portal filing.
+- Site fund vouchers use the existing dated approval policy and numbering series. Issuance is manually recorded; settlement stores immutable expense detail and returned cash, with an API check that both reconcile to the advance. No bank transfer or automatic accounting posting is initiated.
+
+## Tally integration (Phase 22)
+
+- Admin-managed ledger mappings connect the Phase 17 chart to target Tally ledger names. Balanced paise snapshots are imported with unique source references and preserved immutably.
+- Approved manual journals export as a demo Tally XML envelope and CSV. `tally_exported_journals.journal_id` is unique; export creation locks source journals and rechecks this unique set in the write transaction to prevent concurrent or later duplicate batches.
+- Reconciliation starts from the prior imported snapshot and applies approved manual journal movements through the selected snapshot date, then compares ERP and imported Tally balances by ledger. This stage does not post source bills, payments or site fund settlements.
+
+## Employees, attendance and leave (Phase 23)
+
+- HR maintains the employee directory and editable demo leave types. Attendance is unique by employee/date; leave requests are audited and reject overlapping submitted/approved date ranges. Check leave attendance against an approved leave record.
+- Access is enforced by the separate `employees`, `attendance` and `settings` permissions. Attendance employee options use the attendance permission rather than exposing the full employee directory endpoint.
+- Leave days are inclusive calendar days. No payroll balance/accrual, holiday calendar or statutory leave computation is performed in this phase.
+
+## Payroll (Phase 24)
+
+- Payroll uses immutable effective dated policy and employee gross-pay versions. Monthly draft calculation prorates gross by calendar days; recorded absent days reduce a full day and half-day attendance reduces half a day. Other attendance/leave types are not currently used as deduction inputs. Deductions and employer contributions use basis-point rates and flat monthly paise settings, with integer truncation.
+- API permission checks protect both sensitive payroll data and actions. A separate approver must approve a submitted run. Payment recording is a manual lifecycle action. Admin can add dated policy versions under Company settings; run slips preserve the selected policy snapshot.
+- The seeded zero-rate policy is a demo placeholder. No payroll journal, statutory remittance, bank file, payslip PDF, tax regime calculation, thresholds, caps, or compliance filing is implemented.
+
+## Labour contractors (Phase 25)
+
+- Project-assigned users can record monthly trade-wise worker-days and per-day rates against an active creditor party. The API sums gross in bigint paise, accepts an explicit deduction total no greater than gross, and stores an immutable statement snapshot with maker/checker/payment lifecycle. A different user must approve submitted statements.
+- Contractor summaries do not yet create supplier bills, TDS/GST, statutory contributions, accounting entries or payment transfers. They are not a substitute for named-worker muster and statutory registers.
+
+## Employee exits (Phase 26)
+
+- HR records a demo clearance checklist and integer-paise final settlement for an active employee. All checklist items are required before submission; a distinct approver is required. Completion deactivates the employee and any linked non-Admin sign-in user, revoking active sessions in the same transaction.
+- Settlement is not calculated or paid by the system. Notice pay, leave encashment, gratuity, loans, tax and statutory dues must be determined outside this workflow and reviewed with Finance/CA.
+
+## Site reports (Phase 27)
+
+- A site report is unique per project and report date. API list and mutation paths enforce project assignment; submit and approval use row locks, optimistic timestamps and distinct maker/checker. The database prevents edits after submission.
+- Measurements, delay and safety entries are descriptive snapshots. They do not change schedule baselines, certify a bill quantity, attach uploaded evidence or satisfy statutory safety registers.
+
+## Mobile sync and attendance (Phase 28)
+
+- Expo SQLite stores selected site, today's attendance cache and attendance actions before network send. Queue entries carry the authenticated user's ID, project, client UUID, action and original timestamp; ordered retries use a server idempotency row protected by a transaction advisory lock. Conflict/error responses leave the entry pending and visible in Sync status.
+- The API resolves the user's linked active employee, checks project assignment, and creates/updates that employee's attendance row. A distinct check-in/check-out pair is allowed per employee, project and day. Offline data is not sent under a different signed-in account.
+
+## Mobile site tools (Phase 29)
+
+- Mobile captures are copied into app document storage and referenced by a local SQLite queue row before upload. The same ordered sync action sends attendance mutations and site photos; photo uploads use the authenticated raw document upload endpoint and the project's Admin-managed folder tree.
+- Today site actions use existing APIs to save goods receipt, material issue and site fund drafts. Project scope and create permissions are checked server-side. Mobile drafts cannot post or approve these records.
+
+## Sales (Phase 30)
+
+- Sales API records are development-project scoped. Leads, units, bookings and collections use the `sales` permission; Admin sales option lists use `settings`. Booking and invoice numbers use the existing `NumberingService`; GST rates are selected from the dated Admin list.
+- A confirmed booking reserves one unit. The one invoice per booking snapshots the buyer state and rate, then records integer-paise CGST/SGST or IGST totals. Collections lock the booking while checking the remaining balance; collections and invoices are database-protected from edits/deletes.
+
 ## Schedule and completion tracking (Phase 9)
 
 - **Shared** (`packages/shared/src/schedule`): the rules, used by the API and by the web screens to check a form before sending: `taskState`, `taskDelayDays`, `scheduleCompletion` (forecast completion, delay, progress weighted by planned length), `taskAlerts` and `projectScheduleAlerts` (worked out for a given day), `applyProgress` (every progress rule in one place), `forecastAfterPlannedChange`, `rebaselinedDates`, settings, request and answer schemas. `daysBetween`/`addDays` joined the date helpers.
 - **API** (`apps/api/src/schedule`): `/api/schedule` (project view with completion, baselines, tasks and alerts; `summary` for all visible projects; `alerts`; CSV export; `POST baseline-proposals` needs `schedule_baseline` create, `baseline-proposals/:id/approve` and `/reject` need schedule approve and refuse the proposer, `/withdraw` is for the proposer), `/api/schedule/tasks` (add, change, progress, move up/down, history, delete) and `/api/admin/settings/schedule`. All under the `schedule` module. Alerts are not stored: every read works them out for today in India (`Clock`), so tests move the `FakeClock`.
 - **Locks:** task changes lock the project row, then the task row (`FOR NO KEY UPDATE`); approving a baseline proposal locks the project, then the proposal, then all its tasks in id order, and sets `erp.schedule_baseline = 'on'` for that transaction only, which is the one way the trigger lets planned dates of baselined tasks move.
 - **Later phases:** `ScheduleService` is exported (Phase 27 site progress and Phase 33 dashboards can read the completion picture and alerts).
+- **Closeout and final reports:** project closure is a separate maker/checker record; `ProjectsService.changeStatus` and a database trigger require its approval before completion. The default checklist is Admin-editable. `/api/reports/overview` aggregates live workflow counts only for projects visible to the caller.
+- **Compliance:** `/api/compliance` uses project assignment filters and a quality/safety/legal grant check on each selected area. Supporting documents live in the existing project Documents module.
 
 ## Seeds
 
 `apps/api/prisma/seed/seeds.ts` lists named seeds. The runner applies each one once, inside a transaction holding a Postgres advisory lock, and records it in `seed_runs`, so seeding is safe to repeat and safe when several API containers start together. Change demo data by adding a new seed, not by editing an applied one. The seed command refuses to run when `NODE_ENV=production` unless `ALLOW_DEMO_SEED=true`. Demo users (`0001-demo-users`) take their password from `DEMO_USER_PASSWORD`; `0002-demo-two-factor` turns on two-factor for demo.admin with `DEMO_TOTP_SECRET`. `0004-demo-projects` adds the six fake demo projects and assigns them to the demo users (`DEMO_PROJECT_ASSIGNMENTS`). `0005-demo-company-profile` adds an invented company profile without tax numbers. `0006-demo-project-master` adds project dates, blocks and a demo cost-code list; `0007-demo-parties` adds demo party groups, a dozen fake parties (two with demo bank accounts) and links the demo contract projects to their client parties. `0008-demo-documents` adds default folders for the demo projects, four demo intakes and an approved R0 BOQ for PRJ-001. `0009-demo-estimates` adds estimate V1 for PRJ-001 (approved: the budget baseline) and V2 waiting for the Director. `0011-demo-baseline-roles` adds demo.seniorplanner and demo.pm with their projects on databases seeded before them. `0010-demo-schedule` adds a baselined schedule for PRJ-001 (late tasks with reasons, handover forecast 10 days after the planned completion) and a short schedule without a baseline for PRJ-002 (data in `@erp/shared/demo` `DEMO_SCHEDULES`, also used by the web fake). `0012-demo-indents` adds PRJ-001 indents in every state (approved, waiting for Planning, over budget and waiting for the Director, returned, rejected, a draft), numbered and budget-checked like the API does (`DEMO_INDENTS`). `0013-demo-materials` adds a fake material list of 48 common site materials (`DEMO_MATERIALS`). `0014-demo-rfqs` adds an approved PRJ-001 indent (`DEMO_RFQ_INDENT`) and two RFQs on it (`DEMO_RFQS`): one awarded with one line not to the lowest (with its reason), one out for quotes with two of four quotes in. `0016-demo-purchase-orders` adds four PRJ-001 POs (`DEMO_PURCHASE_ORDERS`): one sent and overdue with the vendor's acceptance, one approved and not sent, one waiting for the Director and a draft, ordering against a demo indent (`DEMO_SLAB_INDENT`).
+
+## Goods receipts and stock ledger (Phase 13)
+
+The Stores module extends the Phase 12 purchase order flow. A receipt references an issued PO and one project stock location. Posting a receipt and adding its accepted quantities to the immutable stock ledger happen in one database transaction. Rejected quantities stay on the receipt and do not increase available stock. A draft issue reduces stock after a locked balance check. A transfer checks source balance under stable locks on both locations and posts equal and opposite movements in one transaction. Movements retain integer-paise weighted-average unit costs. The first ledger records bulk quantities; batch and serial tracking remain to be confirmed.

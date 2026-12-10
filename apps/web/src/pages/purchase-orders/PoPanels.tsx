@@ -132,7 +132,7 @@ export function PoBudgetPanel({
                       </>
                     )}
                     <td className="px-3 py-2 text-right">
-                      <Money value={paiseOf(r.thisOrder)} />
+                      {r.thisOrder === null ? '—' : <Money value={paiseOf(r.thisOrder)} />}
                     </td>
                     {budget.amountsVisible && (
                       <td className="px-3 py-2 text-right">
@@ -249,7 +249,7 @@ export function RevisionsPanel({ revisions }: { revisions: PoDetail['revisions']
         {revisions.map((r) => (
           <li key={r.revision}>
             <span className="font-medium">Revision {r.revision}</span> was approved at{' '}
-            <Money value={paiseOf(r.total)} />. Changed by {r.createdByName ?? 'unknown'} on{' '}
+            {r.total === null ? 'Total hidden for Stores.' : <Money value={paiseOf(r.total)} />}. Changed by {r.createdByName ?? 'unknown'} on{' '}
             {showInstant(r.createdAt)}: {r.reason}
           </li>
         ))}

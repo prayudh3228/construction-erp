@@ -21,7 +21,18 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-router", "expo-font", "expo-secure-store"],
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Construction ERP to take site photos for project records.",
+          "photosPermission": "Allow Construction ERP to save site photos to project records."
+        }
+      ]
+    ],
     "scheme": "constructionerp",
     "experiments": {
       "typedRoutes": true

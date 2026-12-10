@@ -85,6 +85,51 @@ const PurchaseOrdersPage = lazy(() =>
 const PurchaseOrderDetailPage = lazy(() =>
   import('@/pages/PurchaseOrderDetailPage').then((m) => ({ default: m.PurchaseOrderDetailPage })),
 );
+const GoodsReceiptsPage = lazy(() =>
+  import('@/pages/GoodsReceiptsPage').then((m) => ({ default: m.GoodsReceiptsPage })),
+);
+const StockMovementsPage = lazy(() =>
+  import('@/pages/StockMovementsPage').then((m) => ({ default: m.StockMovementsPage })),
+);
+const HireAgreementsPage = lazy(() =>
+  import('@/pages/HireAgreementsPage').then((m) => ({ default: m.HireAgreementsPage })),
+);
+const AccountsPage = lazy(() =>
+  import('@/pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+);
+const JournalsPage = lazy(() =>
+  import('@/pages/JournalsPage').then((m) => ({ default: m.JournalsPage })),
+);
+const InvoiceScansPage = lazy(() =>
+  import('@/pages/InvoiceScansPage').then((m) => ({ default: m.InvoiceScansPage })),
+);
+const TdsPage = lazy(() => import('@/pages/TdsPage').then((m) => ({ default: m.TdsPage })));
+const GstPage = lazy(() => import('@/pages/GstPage').then((m) => ({ default: m.GstPage })));
+const SiteFundsPage = lazy(() =>
+  import('@/pages/SiteFundsPage').then((m) => ({ default: m.SiteFundsPage })),
+);
+const TallyPage = lazy(() => import('@/pages/TallyPage').then((m) => ({ default: m.TallyPage })));
+const HrPage = lazy(() => import('@/pages/HrPage').then((m) => ({ default: m.HrPage })));
+const PayrollPage = lazy(() =>
+  import('@/pages/PayrollPage').then((m) => ({ default: m.PayrollPage })),
+);
+const LabourContractorsPage = lazy(() =>
+  import('@/pages/LabourContractorsPage').then((m) => ({ default: m.LabourContractorsPage })),
+);
+const EmployeeExitsPage = lazy(() =>
+  import('@/pages/EmployeeExitsPage').then((m) => ({ default: m.EmployeeExitsPage })),
+);
+const SitePage = lazy(() => import('@/pages/SitePage').then((m) => ({ default: m.SitePage })));
+const SalesPage = lazy(() => import('@/pages/SalesPage').then((m) => ({ default: m.SalesPage })));
+const CompliancePage = lazy(() =>
+  import('@/pages/CompliancePage').then((m) => ({ default: m.CompliancePage })),
+);
+const ProjectClosurePage = lazy(() =>
+  import('@/pages/ProjectClosurePage').then((m) => ({ default: m.ProjectClosurePage })),
+);
+const ReportsPage = lazy(() =>
+  import('@/pages/ReportsPage').then((m) => ({ default: m.ReportsPage })),
+);
 const PurchaseOrderPrintPage = lazy(() =>
   import('@/pages/PurchaseOrderPrintPage').then((m) => ({ default: m.PurchaseOrderPrintPage })),
 );
@@ -428,6 +473,202 @@ const purchaseOrderDetailRoute = createRoute({
   ),
 });
 
+const goodsReceiptsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'goods-receipts',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading stock…" />}>
+      <GoodsReceiptsPage />
+    </Suspense>
+  ),
+});
+
+const stockMovementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'stock-movements',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading stock movements…" />}>
+      <StockMovementsPage />
+    </Suspense>
+  ),
+});
+
+const hireAgreementsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'hire-agreements',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading hire agreements…" />}>
+      <HireAgreementsPage />
+    </Suspense>
+  ),
+});
+
+const accountsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'bills-payments',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading bills and payments…" />}>
+      <AccountsPage />
+    </Suspense>
+  ),
+});
+
+const journalsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'journals',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading journals…" />}>
+      <JournalsPage />
+    </Suspense>
+  ),
+});
+
+const invoiceScansRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'invoice-scans',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading invoice scans…" />}>
+      <InvoiceScansPage />
+    </Suspense>
+  ),
+});
+
+const tdsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'tds',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading TDS register…" />}>
+      <TdsPage />
+    </Suspense>
+  ),
+});
+const gstRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'gst',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading GST working papers…" />}>
+      <GstPage />
+    </Suspense>
+  ),
+});
+const siteFundsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'site-funds',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading site funds…" />}>
+      <SiteFundsPage />
+    </Suspense>
+  ),
+});
+const tallyRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'tally',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading Tally integration…" />}>
+      <TallyPage />
+    </Suspense>
+  ),
+});
+const hrRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'hr',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading HR records…" />}>
+      <HrPage />
+    </Suspense>
+  ),
+});
+const payrollRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'payroll',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading payroll…" />}>
+      <PayrollPage />
+    </Suspense>
+  ),
+});
+const labourContractorsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'labour-contractors',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading labour contractors…" />}>
+      <LabourContractorsPage />
+    </Suspense>
+  ),
+});
+const employeeExitsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'employee-exits',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading employee exits…" />}>
+      <EmployeeExitsPage />
+    </Suspense>
+  ),
+});
+const siteRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'site',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading site reports…" />}>
+      <SitePage />
+    </Suspense>
+  ),
+});
+const salesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'sales',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading sales…" />}>
+      <SalesPage />
+    </Suspense>
+  ),
+});
+const qualityRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'quality',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading quality register…" />}>
+      <CompliancePage area="quality" />
+    </Suspense>
+  ),
+});
+const safetyRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'safety',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading safety register…" />}>
+      <CompliancePage area="safety" />
+    </Suspense>
+  ),
+});
+const legalRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'legal',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading legal register…" />}>
+      <CompliancePage area="legal" />
+    </Suspense>
+  ),
+});
+const projectClosureRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'project-closure',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading project closure…" />}>
+      <ProjectClosurePage />
+    </Suspense>
+  ),
+});
+const reportsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'reports',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading reports…" />}>
+      <ReportsPage />
+    </Suspense>
+  ),
+});
+
 /** Standalone (no shell, so nothing but the order is on the printed page); same sign-in guard. */
 const purchaseOrderPrintRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -481,6 +722,27 @@ export const routeTree = rootRoute.addChildren([
     rfqDetailRoute,
     purchaseOrdersRoute,
     purchaseOrderDetailRoute,
+    goodsReceiptsRoute,
+    stockMovementsRoute,
+    hireAgreementsRoute,
+    accountsRoute,
+    journalsRoute,
+    invoiceScansRoute,
+    tdsRoute,
+    gstRoute,
+    siteFundsRoute,
+    tallyRoute,
+    hrRoute,
+    payrollRoute,
+    labourContractorsRoute,
+    employeeExitsRoute,
+    siteRoute,
+    salesRoute,
+    qualityRoute,
+    safetyRoute,
+    legalRoute,
+    projectClosureRoute,
+    reportsRoute,
     departmentRoute,
   ]),
   purchaseOrderPrintRoute,

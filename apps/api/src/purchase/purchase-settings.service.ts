@@ -8,6 +8,8 @@ import {
   type RfqGstRule,
   type PurchaseSettings,
   type PurchaseSettingsView,
+  PO_GST_BUDGET_RULES,
+  type PoGstBudgetRule,
 } from '@erp/shared';
 import { AuditService, diffFields } from '../audit/audit.service';
 import { type Authenticated } from '../auth/auth.service';
@@ -34,6 +36,9 @@ export async function purchaseSettingsOf(db: Db): Promise<PurchaseSettings> {
     rfqGstInLandedCost: gst,
     rfqMinQuotes: minQuotes,
     poOverBudget: rule(row.poOverBudget, DEFAULT_PURCHASE_SETTINGS.poOverBudget),
+    poGstInBudget: (PO_GST_BUDGET_RULES as readonly string[]).includes(row.poGstInBudget)
+      ? row.poGstInBudget as PoGstBudgetRule
+      : DEFAULT_PURCHASE_SETTINGS.poGstInBudget,
     poDueSoonDays: row.poDueSoonDays,
     poTerms: row.poTerms,
   };
@@ -80,6 +85,7 @@ export class PurchaseSettingsService {
         'rfqGstInLandedCost',
         'rfqMinQuotes',
         'poOverBudget',
+        'poGstInBudget',
         'poDueSoonDays',
         'poTerms',
       ]);

@@ -7,10 +7,11 @@ import { PermissionGuard } from './permissions';
 import { RoleLoader } from './role-loader';
 import { SessionPolicy } from './session-policy';
 import { MfaService } from './mfa.service';
-import { AttemptLimiter } from './attempt-limiter';
+import { DatabaseAttemptLimiter } from './database-attempt-limiter';
 import { CLOCK, type Clock } from './clock';
 import { ENV } from '../config/config.module';
 import { type Env } from '../config/env';
+import { PrismaService } from '../prisma/prisma.service';
 
 @Module({
   controllers: [AuthController],
@@ -20,10 +21,10 @@ import { type Env } from '../config/env';
     RoleLoader,
     SessionPolicy,
     {
-      provide: AttemptLimiter,
-      inject: [ENV, CLOCK],
-      useFactory: (env: Env, clock: Clock) =>
-        new AttemptLimiter(env.AUTH_IP_MAX_FAILURES, env.AUTH_IP_WINDOW_MINUTES * 60_000, clock),
+      provide: DatabaseAttemptLimiter,
+      inject: [PrismaService, CLOCK, ENV],
+      useFactory: (db: PrismaService, clock: Clock, env: Env) =>
+        new DatabaseAttemptLimiter(db, clock, env.AUTH_IP_MAX_FAILURES, env.AUTH_IP_WINDOW_MINUTES * 60_000),
     },
     // Global: every route in every module is signed-in-only unless marked @Public().
     { provide: APP_GUARD, useClass: AuthGuard },

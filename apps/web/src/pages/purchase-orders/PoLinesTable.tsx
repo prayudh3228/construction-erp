@@ -26,6 +26,7 @@ export function PoLinesTable({
   onRemove?: (line: PoLineView) => void;
 }) {
   const actions = onEdit !== undefined || onRemove !== undefined;
+  const hideRates = lines.length > 0 && lines.every((line) => line.rate === null && line.discountBp === null && line.gstRateBp === null && line.taxable === null);
   return (
     <div
       className="max-h-[70vh] overflow-auto rounded-lg border border-border"
@@ -55,24 +56,24 @@ export function PoLinesTable({
             <th scope="col" className={th}>
               Unit
             </th>
-            <th scope="col" className={num}>
+            {!hideRates && <th scope="col" className={num}>
               Rate
-            </th>
-            <th scope="col" className={num}>
+            </th>}
+            {!hideRates && <th scope="col" className={num}>
               Discount %
-            </th>
-            <th scope="col" className={num}>
+            </th>}
+            {!hideRates && <th scope="col" className={num}>
               GST %
-            </th>
-            <th scope="col" className={num}>
+            </th>}
+            {!hideRates && <th scope="col" className={num}>
               Taxable
-            </th>
-            <th scope="col" className={num}>
+            </th>}
+            {!hideRates && <th scope="col" className={num}>
               GST
-            </th>
-            <th scope="col" className={num}>
+            </th>}
+            {!hideRates && <th scope="col" className={num}>
               Total
-            </th>
+            </th>}
             {actions && (
               <th scope="col" className={th}>
                 <span className="sr-only">Actions</span>
@@ -116,14 +117,15 @@ export function PoLinesTable({
               </td>
               <td className="tabular px-3 py-2 text-right">{quantityShown(l.quantity)}</td>
               <td className="px-3 py-2">{l.unit}</td>
-              <td className="px-3 py-2 text-right">
+              {!hideRates && <td className="px-3 py-2 text-right">
                 {l.rate === null ? (
                   <span className="text-muted-foreground">No rate</span>
                 ) : (
                   <Money value={paiseOf(l.rate)} />
                 )}
-              </td>
-              <td className="tabular px-3 py-2 text-right">{formatRateBp(l.discountBp)}</td>
+              </td>}
+              {!hideRates && <td className="tabular px-3 py-2 text-right">{l.discountBp === null ? '' : formatRateBp(l.discountBp)}</td>}
+              {!hideRates && <>
               <td className="tabular px-3 py-2 text-right">
                 {l.gstRateBp === null ? (
                   <span className="text-muted-foreground">Not set</span>
@@ -134,6 +136,7 @@ export function PoLinesTable({
               <td className="px-3 py-2 text-right">{money(l.taxable)}</td>
               <td className="px-3 py-2 text-right">{money(l.tax)}</td>
               <td className="px-3 py-2 text-right">{money(l.total)}</td>
+              </>}
               {actions && (
                 <td className="px-3 py-2">
                   <div className="flex gap-1">

@@ -12,6 +12,12 @@ import { NumberingTab } from './settings/NumberingTab';
 import { PurchaseSettingsTab } from './settings/PurchaseSettingsTab';
 import { ScheduleSettingsTab } from './settings/ScheduleSettingsTab';
 import { SecurityTab } from './settings/SecurityTab';
+import { JournalAccountsTab } from './settings/JournalAccountsTab';
+import { InvoiceScanSettingsTab } from './settings/InvoiceScanSettingsTab';
+import { TdsSettingsTab } from './settings/TdsSettingsTab';
+import { PayrollSettingsTab } from './settings/PayrollSettingsTab';
+import { SalesSettingsTab } from './settings/SalesSettingsTab';
+import { ProjectClosureSettingsTab } from './settings/ProjectClosureSettingsTab';
 
 /** Company settings (settings:view to open, settings:edit to change). The API enforces both. */
 export function SettingsPage() {
@@ -47,6 +53,12 @@ export function SettingsPage() {
           <TabsTrigger value="documents">Documents</TabsTrigger>
           <TabsTrigger value="schedule">Schedule</TabsTrigger>
           <TabsTrigger value="purchase">Purchase</TabsTrigger>
+          <TabsTrigger value="journals">Accounts</TabsTrigger>
+          <TabsTrigger value="invoice-scan">Invoice scan</TabsTrigger>
+          <TabsTrigger value="tds">TDS</TabsTrigger>
+          <TabsTrigger value="payroll">Payroll policy</TabsTrigger>
+          <TabsTrigger value="sales">Sales defaults</TabsTrigger>
+          <TabsTrigger value="project-closure">Project closure</TabsTrigger>
           <TabsTrigger value="signin">Sign-in</TabsTrigger>
         </TabsList>
         <TabsContent value="company">
@@ -69,6 +81,24 @@ export function SettingsPage() {
         </TabsContent>
         <TabsContent value="purchase">
           <PurchaseSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="journals">
+          <JournalAccountsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="invoice-scan">
+          <InvoiceScanSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="tds">
+          <TdsSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="payroll">
+          <PayrollSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="sales">
+          <SalesSettingsTab canEdit={canEdit} />
+        </TabsContent>
+        <TabsContent value="project-closure">
+          <ProjectClosureSettingsTab canEdit={canEdit} />
         </TabsContent>
         <TabsContent value="signin">
           <SecurityTab canEdit={canEdit} />
