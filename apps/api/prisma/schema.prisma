@@ -214,6 +214,7 @@ model Project {
   scheduleBaselines   ScheduleBaseline[]
   baselineProposals   ScheduleBaselineProposal[]
   indents             Indent[]
+  rfqs                Rfq[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -531,6 +532,7 @@ model Party {
   bankAccounts     PartyBankAccount[]
   clientProjects   Project[]
   clientIntakes    ProjectIntake[]
+  rfqVendors       RfqVendor[]
 
   @@index([groupId])
   @@index([pan])
@@ -1059,6 +1061,7 @@ model IndentLine {
   costCodeId  String?   @map("cost_code_id") @db.Uuid
   costCode    CostCode? @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
   remarks     String?
+  rfqLines    RfqLine[]
 
   @@unique([indentId, position])
   @@index([costCodeId])
@@ -1085,11 +1088,15 @@ model IndentApproval {
 
 /// Purchase settings (one row): what happens to an indent over budget (Phase 10).
 model PurchaseSettings {
-  id               Int      @id @default(1)
-  indentOverBudget String   @map("indent_over_budget")
-  updatedById      String?  @map("updated_by_id") @db.Uuid
-  updatedByName    String?  @map("updated_by_name")
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                 Int      @id @default(1)
+  indentOverBudget   String   @map("indent_over_budget")
+  /// Phase 11: by_project_type, always or never (GST in an RFQ's landed cost).
+  rfqGstInLandedCost String   @default("by_project_type") @map("rfq_gst_in_landed_cost")
+  /// Phase 11: valid quotes expected before an award; fewer needs a reason.
+  rfqMinQuotes       Int      @default(3) @map("rfq_min_quotes")
+  updatedById        String?  @map("updated_by_id") @db.Uuid
+  updatedByName      String?  @map("updated_by_name")
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("purchase_settings")
 }
@@ -1107,4 +1114,168 @@ model Material {
 
   @@index([category, name])
   @@map("materials")
+}
+
+// ---------------------------------------------------------------------------------------------
+// RFQs and quotes (Phase 11)
+
+enum RfqStatus {
+  DRAFT
+  SENT
+  AWARDED
+  CANCELLED
+
+  @@map("rfq_status")
+}
+
+/// A request for quotation: approved indent lines of one project, sent to invited vendors.
+model Rfq {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String      @map("project_id") @db.Uuid
+  project        Project     @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  /// RFQ/{FY}/{SEQ}: given when sent.
+  number         String?     @unique
+  title          String
+  status         RfqStatus   @default(DRAFT)
+  /// Quotes are asked for by this day.
+  dueDate        DateTime    @map("due_date") @db.Date
+  terms          String?
+  /// The day it was sent.
+  rfqDate        DateTime?   @map("rfq_date") @db.Date
+  createdById    String?     @map("created_by_id") @db.Uuid
+  createdByName  String?     @map("created_by_name")
+  sentById       String?     @map("sent_by_id") @db.Uuid
+  sentByName     String?     @map("sent_by_name")
+  sentAt         DateTime?   @map("sent_at") @db.Timestamptz(3)
+  awardedById    String?     @map("awarded_by_id") @db.Uuid
+  awardedByName  String?     @map("awarded_by_name")
+  awardedAt      DateTime?   @map("awarded_at") @db.Timestamptz(3)
+  awardNote      String?     @map("award_note")
+  /// Whether GST counted in landed cost when awarded.
+  awardGstCounts Boolean?    @map("award_gst_counts")
+  closedById     String?     @map("closed_by_id") @db.Uuid
+  closedByName   String?     @map("closed_by_name")
+  closedAt       DateTime?   @map("closed_at") @db.Timestamptz(3)
+  /// The reason for the last cancellation or award revoked.
+  reason         String?
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lines          RfqLine[]
+  vendors        RfqVendor[]
+  quotations     Quotation[]
+  awards         RfqAward[]
+
+  @@index([projectId, status])
+  @@map("rfqs")
+}
+
+/// One approved indent line priced by the RFQ (description, unit, quantity and cost code come
+/// from the indent line, which no longer changes once approved).
+model RfqLine {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rfqId          String          @map("rfq_id") @db.Uuid
+  rfq            Rfq             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  position       Int
+  indentLineId   String          @map("indent_line_id") @db.Uuid
+  indentLine     IndentLine      @relation(fields: [indentLineId], references: [id], onDelete: Restrict)
+  quotationLines QuotationLine[]
+  award          RfqAward?
+
+  @@unique([rfqId, position])
+  @@unique([rfqId, indentLineId])
+  @@index([indentLineId])
+  @@map("rfq_lines")
+}
+
+/// A vendor (creditor party) invited to quote.
+model RfqVendor {
+  id        String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rfqId     String     @map("rfq_id") @db.Uuid
+  rfq       Rfq        @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  partyId   String     @map("party_id") @db.Uuid
+  party     Party      @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  quotation Quotation?
+
+  @@unique([rfqId, partyId])
+  @@index([partyId])
+  @@map("rfq_vendors")
+}
+
+/// One invited vendor's quotation (revisions overwrite it while the RFQ is out; the audit log
+/// keeps each version).
+model Quotation {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rfqId             String          @map("rfq_id") @db.Uuid
+  rfq               Rfq             @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  rfqVendorId       String          @unique @map("rfq_vendor_id") @db.Uuid
+  rfqVendor         RfqVendor       @relation(fields: [rfqVendorId], references: [id], onDelete: Restrict)
+  vendorRef         String?         @map("vendor_ref")
+  quoteDate         DateTime        @map("quote_date") @db.Date
+  validUntil        DateTime        @map("valid_until") @db.Date
+  /// Paise, for the whole quote.
+  freightPaise      BigInt          @default(0) @map("freight_paise")
+  otherChargesPaise BigInt          @default(0) @map("other_charges_paise")
+  deliveryDays      Int?            @map("delivery_days")
+  paymentTerms      String?         @map("payment_terms")
+  remarks           String?
+  enteredById       String?         @map("entered_by_id") @db.Uuid
+  enteredByName     String?         @map("entered_by_name")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lines             QuotationLine[]
+  awards            RfqAward[]
+
+  @@index([rfqId])
+  @@map("quotations")
+}
+
+/// A quoted rate for one RFQ line; a line the vendor did not quote has no row.
+model QuotationLine {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quotationId String     @map("quotation_id") @db.Uuid
+  quotation   Quotation  @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  rfqLineId   String     @map("rfq_line_id") @db.Uuid
+  rfqLine     RfqLine    @relation(fields: [rfqLineId], references: [id], onDelete: Cascade)
+  /// Paise per unit.
+  ratePaise   BigInt     @map("rate_paise")
+  /// Basis points: 250 = 2.5%.
+  discountBp  Int        @default(0) @map("discount_bp")
+  gstRateBp   Int        @map("gst_rate_bp")
+  awards      RfqAward[]
+
+  @@unique([quotationId, rfqLineId])
+  @@index([rfqLineId])
+  @@map("quotation_lines")
+}
+
+/// The award of one RFQ line: the chosen quote and the comparison as it stood (paise). The
+/// purchase order phase orders from these rows.
+model RfqAward {
+  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rfqId             String        @map("rfq_id") @db.Uuid
+  rfq               Rfq           @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  rfqLineId         String        @unique @map("rfq_line_id") @db.Uuid
+  rfqLine           RfqLine       @relation(fields: [rfqLineId], references: [id], onDelete: Restrict)
+  quotationId       String        @map("quotation_id") @db.Uuid
+  quotation         Quotation     @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  quotationLineId   String        @map("quotation_line_id") @db.Uuid
+  quotationLine     QuotationLine @relation(fields: [quotationLineId], references: [id], onDelete: Restrict)
+  quantity          Decimal       @db.Decimal(15, 3)
+  ratePaise         BigInt        @map("rate_paise")
+  discountBp        Int           @map("discount_bp")
+  gstRateBp         Int           @map("gst_rate_bp")
+  netPaise          BigInt        @map("net_paise")
+  chargesSharePaise BigInt        @map("charges_share_paise")
+  gstPaise          BigInt        @map("gst_paise")
+  landedPaise       BigInt        @map("landed_paise")
+  /// The choice was the lowest landed cost among valid quotes on the award day.
+  lowest            Boolean
+  reason            String?
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([rfqId])
+  @@index([quotationId])
+  @@index([quotationLineId])
+  @@map("rfq_awards")
 }

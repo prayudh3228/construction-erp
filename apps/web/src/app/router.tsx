@@ -75,6 +75,10 @@ const IndentsPage = lazy(() =>
 const IndentDetailPage = lazy(() =>
   import('@/pages/IndentDetailPage').then((m) => ({ default: m.IndentDetailPage })),
 );
+const RfqsPage = lazy(() => import('@/pages/RfqsPage').then((m) => ({ default: m.RfqsPage })));
+const RfqDetailPage = lazy(() =>
+  import('@/pages/RfqDetailPage').then((m) => ({ default: m.RfqDetailPage })),
+);
 
 export interface RouterContext {
   queryClient: QueryClient;
@@ -375,6 +379,26 @@ const indentDetailRoute = createRoute({
   ),
 });
 
+const rfqsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'rfqs',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading RFQs…" />}>
+      <RfqsPage />
+    </Suspense>
+  ),
+});
+
+const rfqDetailRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'rfqs/$rfqId',
+  component: () => (
+    <Suspense fallback={<LoadingState label="Loading RFQ…" />}>
+      <RfqDetailPage />
+    </Suspense>
+  ),
+});
+
 export const departmentRoute = createRoute({
   getParentRoute: () => appRoute,
   path: '$departmentId',
@@ -407,6 +431,8 @@ export const routeTree = rootRoute.addChildren([
     schedulesRoute,
     indentsRoute,
     indentDetailRoute,
+    rfqsRoute,
+    rfqDetailRoute,
     departmentRoute,
   ]),
 ]);

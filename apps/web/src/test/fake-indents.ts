@@ -1,6 +1,7 @@
 import {
   INDENT_ERROR_CODES,
   type AddIndentLinesRequest,
+  DEFAULT_PURCHASE_SETTINGS,
   type CreateIndentRequest,
   type IndentBudgetView,
   type IndentDetail,
@@ -113,7 +114,7 @@ const financialYear = (iso: string): string => {
 /** In-memory indents that follow the API's rules closely enough for the screens. */
 export class FakeIndents implements IndentsClient {
   rows: Row[] = [];
-  settings: PurchaseSettings = { indentOverBudget: 'top_approver' };
+  settings: PurchaseSettings = { ...DEFAULT_PURCHASE_SETTINGS };
   settingsChanged: { at: string; by: string } | null = null;
   exported = vi.fn(async (_filter?: IndentListFilter) => {});
   private seq = 0;
@@ -777,12 +778,12 @@ export class FakeIndents implements IndentsClient {
     };
   }
   getSettings = vi.fn(async () => this.settingsView());
-  saveSettings = vi.fn(async (input: PurchaseSettings) => {
+  saveSettings = vi.fn(async (input: Partial<PurchaseSettings>) => {
     const access = this.me()?.access;
     if (!access || !can(access, 'settings', 'edit')) {
       throw err(403, 'FORBIDDEN', 'You do not have permission to do that.');
     }
-    const parsed = purchaseSettingsSchema.safeParse(input);
+    const parsed = purchaseSettingsSchema.safeParse({ ...this.settings, ...input });
     if (!parsed.success) throw err(400, 'VALIDATION', 'Check the settings.');
     this.settings = parsed.data;
     this.settingsChanged = { at: nextStamp(), by: this.me()?.displayName ?? 'Test User' };

@@ -7,12 +7,17 @@ import { IndentsController, PurchaseSettingsController } from './indents.control
 import { IndentsService } from './indents.service';
 import { MaterialsController } from './materials.controller';
 import { PurchaseSettingsService } from './purchase-settings.service';
+import { RfqsController } from './rfqs.controller';
+import { RfqsService } from './rfqs.service';
 
-/** Purchase (Phase 10: indents and the material list). IndentsService is exported for the RFQ and PO phases. */
+/**
+ * Purchase (Phase 10: indents and the material list; Phase 11: RFQs, quotes and awards).
+ * IndentsService and RfqsService are exported for the PO phase.
+ */
 @Module({
   imports: [AuthModule, AccessModule, SettingsModule, EstimatesModule],
-  controllers: [IndentsController, PurchaseSettingsController, MaterialsController],
-  providers: [IndentsService, PurchaseSettingsService],
-  exports: [IndentsService],
+  controllers: [IndentsController, PurchaseSettingsController, MaterialsController, RfqsController],
+  providers: [IndentsService, PurchaseSettingsService, RfqsService],
+  exports: [IndentsService, RfqsService],
 })
 export class PurchaseModule {}

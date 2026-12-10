@@ -394,7 +394,14 @@ interface DepartmentLink {
   title: string;
   text: string;
   to:
-    '/projects' | '/cost-codes' | '/parties' | '/intakes' | '/budgets' | '/schedules' | '/indents';
+    | '/projects'
+    | '/cost-codes'
+    | '/parties'
+    | '/intakes'
+    | '/budgets'
+    | '/schedules'
+    | '/indents'
+    | '/rfqs';
   button: string;
 }
 
@@ -461,6 +468,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'Material requests from site and stores, checked against the project budget and approved.',
         to: '/indents',
         button: 'Open indents',
+      },
+      {
+        show: session?.can('rfqs', 'view'),
+        id: 'rfqs-heading',
+        title: 'RFQs and quotes',
+        text: 'Ask vendors to quote for approved indent lines, compare landed cost and award.',
+        to: '/rfqs',
+        button: 'Open RFQs',
       },
       partyMaster,
     ],
