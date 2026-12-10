@@ -13,17 +13,24 @@ import { PrismaService } from '../prisma/prisma.service';
 
 type Db = Tx | PrismaService;
 
-/** The purchase settings in force (defaults when the row is missing). */
+/** The purchase settings in force (defaults when the row is missing or a value is unknown). */
 export async function purchaseSettingsOf(db: Db): Promise<PurchaseSettings> {
   const row = await db.purchaseSettings.findUnique({ where: { id: 1 } });
   if (!row) return { ...DEFAULT_PURCHASE_SETTINGS };
-  const rule = (OVER_BUDGET_RULES as readonly string[]).includes(row.indentOverBudget)
-    ? (row.indentOverBudget as OverBudgetRule)
-    : DEFAULT_PURCHASE_SETTINGS.indentOverBudget;
-  return { indentOverBudget: rule };
+  const rule = (v: string, fallback: OverBudgetRule) =>
+    (OVER_BUDGET_RULES as readonly string[]).includes(v) ? (v as OverBudgetRule) : fallback;
+  return {
+    indentOverBudget: rule(row.indentOverBudget, DEFAULT_PURCHASE_SETTINGS.indentOverBudget),
+    poOverBudget: rule(row.poOverBudget, DEFAULT_PURCHASE_SETTINGS.poOverBudget),
+    poDueSoonDays: row.poDueSoonDays,
+    poTerms: row.poTerms,
+  };
 }
 
-/** Admin > Settings > Purchase (Phase 10): what happens to an indent over budget. */
+/**
+ * Admin > Settings > Purchase: what happens to an indent (Phase 10) or a purchase order (Phase
+ * 12) over budget, when an order shows as due soon, and the standard PO terms.
+ */
 @Injectable()
 export class PurchaseSettingsService {
   constructor(
@@ -50,7 +57,12 @@ export class PurchaseSettingsService {
         create: { id: 1, ...data },
         update: data,
       });
-      const changes = diffFields<PurchaseSettings>(before, input, ['indentOverBudget']);
+      const changes = diffFields<PurchaseSettings>(before, input, [
+        'indentOverBudget',
+        'poOverBudget',
+        'poDueSoonDays',
+        'poTerms',
+      ]);
       if (changes.length) {
         await this.audit.record(
           {

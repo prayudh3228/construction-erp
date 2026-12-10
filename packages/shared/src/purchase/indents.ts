@@ -15,8 +15,9 @@ import { type ApprovalPolicy } from '../settings/approvals.js';
  * (IND/{PROJECT}/{FY}/{SEQ}) when first submitted and keeps it.
  *
  * BUDGET CHECK: for each cost code on the indent, the project's budget baseline (the approved
- * estimate, Phase 8) less what other live indents (submitted or approved) already commit, less
- * this indent. A code is "over" when that goes below zero, and "no budget" when the baseline has
+ * estimate, Phase 8) less what is already committed, less this indent. Committed (Phase 12) =
+ * live purchase orders' taxable amounts plus what other live indents (submitted or approved)
+ * have not yet ordered, at their estimated rates. A code is "over" when that goes below zero, and "no budget" when the baseline has
  * nothing for it. What happens to an over-budget indent is a setting (Admin > Settings >
  * Purchase): it needs the top approver of the indent approval limits (default), it only warns,
  * or it cannot be submitted. Either way the person submitting gives a reason.
@@ -92,11 +93,37 @@ export const OVER_BUDGET_RULE_HELP: Record<OverBudgetRule, string> = {
   block: 'An indent over budget cannot be submitted until the budget allows it.',
 };
 
+/** Purchase orders (Phase 12): the terms printed on a new PO, and the "due soon" window. */
+export const DEFAULT_PO_TERMS = [
+  'Material to be delivered at the site address above, between 9 am and 6 pm.',
+  'Quote this PO number on every delivery challan and invoice.',
+  'Material is subject to inspection at site; rejected material is returned at the vendor’s cost.',
+  'Invoices must show our GSTIN and the HSN code of each item.',
+].join('\n');
+export const DEFAULT_PO_DUE_SOON_DAYS = 3;
+export const PO_DUE_SOON_MAX_DAYS = 60;
+export const PO_TERMS_MAX = 4000;
+
 export const purchaseSettingsSchema = z.object({
   indentOverBudget: overBudgetRuleSchema,
+  /** Phase 12: what happens to a purchase order over budget (same choices as indents). */
+  poOverBudget: overBudgetRuleSchema,
+  /** Phase 12: an approved or sent order is "due soon" this many days before its delivery date. */
+  poDueSoonDays: z
+    .number()
+    .int('Use whole days.')
+    .min(0, 'Use 0 or more days.')
+    .max(PO_DUE_SOON_MAX_DAYS, `Use at most ${PO_DUE_SOON_MAX_DAYS} days.`),
+  /** Phase 12: the standard terms copied onto each new purchase order. */
+  poTerms: z.string().trim().max(PO_TERMS_MAX, `Use at most ${PO_TERMS_MAX} characters.`),
 });
 export type PurchaseSettings = z.infer<typeof purchaseSettingsSchema>;
-export const DEFAULT_PURCHASE_SETTINGS: PurchaseSettings = { indentOverBudget: 'top_approver' };
+export const DEFAULT_PURCHASE_SETTINGS: PurchaseSettings = {
+  indentOverBudget: 'top_approver',
+  poOverBudget: 'top_approver',
+  poDueSoonDays: DEFAULT_PO_DUE_SOON_DAYS,
+  poTerms: DEFAULT_PO_TERMS,
+};
 
 export const purchaseSettingsViewSchema = purchaseSettingsSchema.extend({
   updatedAt: z.string().nullable(),
@@ -391,6 +418,8 @@ export const indentLineViewSchema = z.object({
   costCode: z.string().nullable(),
   costCodeName: z.string().nullable(),
   remarks: z.string().nullable(),
+  /** Phase 12: quantity ordered on live purchase orders (approved or cancelled indents; else 0). */
+  ordered: z.string(),
 });
 export type IndentLineView = z.infer<typeof indentLineViewSchema>;
 

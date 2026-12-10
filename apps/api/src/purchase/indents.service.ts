@@ -59,6 +59,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { COST_CODE_LOCK } from '../projects/cost-codes.service';
 import { ApprovalRulesService } from '../settings/approval-rules.service';
 import { NumberingService } from '../settings/numbering.service';
+import { committedByCode, liveOrdersOfIndent, orderedByIndentLine } from './commitments';
 import { purchaseSettingsOf } from './purchase-settings.service';
 
 type Db = Tx | PrismaService;
@@ -99,8 +100,6 @@ const WITH_HEAD = {
   block: { select: { name: true } },
 } as const;
 const WITH_CODE = { costCode: { select: { code: true, name: true } } } as const;
-/** Live indents commit budget: submitted or approved. */
-const COMMITTING: Indent['status'][] = ['SUBMITTED', 'APPROVED'];
 
 export function indentNotFound() {
   return apiError(HttpStatus.NOT_FOUND, INDENT_ERROR_CODES.notFound, 'There is no such indent.');
@@ -143,7 +142,7 @@ function refused(message: string) {
   return apiError(HttpStatus.FORBIDDEN, 'APPROVAL_REFUSED', message);
 }
 
-function toLineView(r: LineRow): IndentLineView {
+function toLineView(r: LineRow, ordered = '0.000'): IndentLineView {
   return {
     id: r.id,
     position: r.position,
@@ -156,6 +155,7 @@ function toLineView(r: LineRow): IndentLineView {
     costCode: r.costCode?.code ?? null,
     costCodeName: r.costCode?.name ?? null,
     remarks: r.remarks,
+    ordered,
   };
 }
 
@@ -390,19 +390,11 @@ export class IndentsService {
       lines.map((l) => ({ costCodeId: l.costCodeId, amount: l.amountPaise as Paise | null })),
     );
     const { estimateId, amounts } = await this.budgets.baselineByCostCode(row.projectId, db);
-    const committedRows = await db.indentLine.groupBy({
-      by: ['costCodeId'],
-      where: {
-        costCodeId: { in: [...mine.keys()] },
-        indent: { projectId: row.projectId, status: { in: COMMITTING }, id: { not: row.id } },
-      },
-      _sum: { amountPaise: true },
+    // Phase 12: other live indents commit only what is not yet ordered; live POs commit their
+    // taxable amounts (see commitments.ts).
+    const committed = await committedByCode(db, row.projectId, [...mine.keys()], {
+      indentId: row.id,
     });
-    const committed = new Map(
-      committedRows
-        .filter((r) => r.costCodeId !== null)
-        .map((r) => [r.costCodeId!, (r._sum.amountPaise ?? 0n) as Paise]),
-    );
     return indentBudgetCheck(mine, amounts, committed, estimateId !== null);
   }
 
@@ -533,13 +525,20 @@ export class IndentsService {
       }
     }
     const approval = await this.approvalView(auth, row);
+    const ordered =
+      row.status === 'APPROVED' || row.status === 'CANCELLED'
+        ? await orderedByIndentLine(
+            this.prisma,
+            lines.map((l) => l.id),
+          )
+        : new Map<string, string>();
     const mine = this.mayWork(auth, row);
     const grants = auth.role.grants;
     const isDraft = row.status === 'DRAFT';
     return {
       ...(await this.summary(this.prisma, row)),
       nextRoleNames: approval?.nextRoleNames ?? [],
-      lines: lines.map(toLineView),
+      lines: lines.map((l) => toLineView(l, ordered.get(l.id))),
       budget: this.budgetView(auth, live),
       budgetAtSubmit: stored ? this.budgetView(auth, stored) : null,
       overBudgetReason: row.overBudgetReason,
@@ -840,7 +839,7 @@ export class IndentsService {
         tx,
       );
       return {
-        lines: created.map(toLineView),
+        lines: created.map((l) => toLineView(l)),
         indentUpdatedAt: saved.updatedAt.toISOString(),
         total: saved.totalPaise.toString(),
       };
@@ -1396,6 +1395,16 @@ export class IndentsService {
         );
       }
       this.assertFresh(row, req.expectedUpdatedAt);
+      if (row.status === 'APPROVED') {
+        const orders = await liveOrdersOfIndent(tx, id);
+        if (orders.length) {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            INDENT_ERROR_CODES.locked,
+            `Purchase order${orders.length === 1 ? '' : 's'} ${orders.join(', ')} order${orders.length === 1 ? 's' : ''} against this indent. Cancel ${orders.length === 1 ? 'it' : 'them'} first.`,
+          );
+        }
+      }
       const saved = await tx.indent.update({
         where: { id },
         data: {
