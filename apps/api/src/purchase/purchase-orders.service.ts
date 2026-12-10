@@ -724,6 +724,18 @@ export class PurchaseOrdersService {
         return c === undefined ? undefined : c.usable ? 'usable' : 'not_usable';
       },
     );
+    if (vendor) {
+      const supply = await this.supplyOf(db, row);
+      if (supply.place === null) {
+        problems.push(
+          "Set the project's state (or the company's state) so GST can be split correctly.",
+        );
+      } else if (!supply.vendorStateKnown) {
+        problems.push(
+          "Set the vendor's state or GSTIN in the party master so GST can be split correctly.",
+        );
+      }
+    }
     for (const l of lines) {
       const s = indents.get(l.id);
       if (l.indentLineId && s && !s.approved && row.revision === 0) {
@@ -1027,7 +1039,8 @@ export class PurchaseOrdersService {
       mayDecide:
         mayApproveModule &&
         pending &&
-        (found.policy.selfApproval || row.createdById !== auth.user.id) &&
+        (found.policy.selfApproval ||
+          (row.createdById !== auth.user.id && row.submittedById !== auth.user.id)) &&
         (found.id !== row.approvalPolicyId ||
           (state !== null && state.status === 'pending' && state.roleKeys.includes(auth.role.key))),
       refusal,
@@ -1555,7 +1568,7 @@ export class PurchaseOrdersService {
     });
   }
 
-  async remove(auth: Authenticated, id: string): Promise<void> {
+  async remove(auth: Authenticated, id: string, expectedUpdatedAt: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       const row = await this.find(tx, auth, id, true);
       const g = auth.role.grants;
@@ -1566,6 +1579,7 @@ export class PurchaseOrdersService {
         throw notYours('Only the person who raised this draft, or Purchase, can delete it.');
       }
       if (row.status !== 'DRAFT') throw locked(row.status);
+      this.assertFresh(row, expectedUpdatedAt);
       if (row.number !== null) {
         throw conflict(
           PO_ERROR_CODES.locked,
@@ -1901,7 +1915,10 @@ export class PurchaseOrdersService {
           throw refused(APPROVAL_REFUSALS.notYourLevel);
         }
       }
-      if (!found.policy.selfApproval && row.createdById === auth.user.id) {
+      if (
+        !found.policy.selfApproval &&
+        (row.createdById === auth.user.id || row.submittedById === auth.user.id)
+      ) {
         throw refused(APPROVAL_REFUSALS.ownDocument);
       }
       const saved =

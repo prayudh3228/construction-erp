@@ -283,6 +283,8 @@ BEGIN
          OR NEW."terms" IS DISTINCT FROM OLD."terms" OR NEW."notes" IS DISTINCT FROM OLD."notes"
          OR NEW."supply_type" <> OLD."supply_type" OR NEW."place_of_supply" IS DISTINCT FROM OLD."place_of_supply"
          OR NEW."taxable_paise" <> OLD."taxable_paise" OR NEW."tax_paise" <> OLD."tax_paise"
+         OR NEW."cgst_paise" <> OLD."cgst_paise" OR NEW."sgst_paise" <> OLD."sgst_paise"
+         OR NEW."igst_paise" <> OLD."igst_paise"
          OR NEW."total_paise" <> OLD."total_paise" OR NEW."round" <> OLD."round"
          OR NEW."po_date" IS DISTINCT FROM OLD."po_date"
          OR NEW."approval_policy_id" IS DISTINCT FROM OLD."approval_policy_id"

@@ -271,7 +271,7 @@ export function PurchaseOrderDetailPage() {
         {po.can.withdraw && act('withdraw', 'Withdraw', <Undo2 aria-hidden />)}
         {mayApprove && act('approve', 'Approve', <Check aria-hidden />)}
         {mayDecide && act('return', 'Return to draft', <Undo aria-hidden />)}
-        {mayDecide && act('reject', 'Reject', <X aria-hidden />)}
+        {mayDecide && po.revision === 0 && act('reject', 'Reject', <X aria-hidden />)}
         {po.can.issue && act('issue', 'Send to vendor', <Truck aria-hidden />)}
         {po.can.acknowledge && act('acknowledge', 'Vendor accepted', <CheckCheck aria-hidden />)}
         {po.can.reschedule &&
@@ -447,7 +447,7 @@ export function PurchaseOrderDetailPage() {
           danger
           onClose={close}
           run={async () => {
-            await remove.mutateAsync(po.id);
+            await remove.mutateAsync({ id: po.id, expectedUpdatedAt: po.updatedAt });
             queryClient.removeQueries({ queryKey: poKeys.one(po.id) });
             toast.success('Draft deleted.');
             close();

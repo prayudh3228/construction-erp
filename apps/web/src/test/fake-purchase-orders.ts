@@ -1157,9 +1157,10 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
     },
   );
 
-  remove = vi.fn(async (id: string) => {
+  remove = vi.fn(async (id: string, expectedUpdatedAt: string) => {
     const row = this.find(id);
     this.needDraft(row);
+    this.fresh(row, expectedUpdatedAt);
     if (row.number !== null) {
       throw err(
         409,

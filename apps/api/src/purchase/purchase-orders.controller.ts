@@ -301,9 +301,17 @@ export class PurchaseOrdersController {
   @Delete(':id')
   @HttpCode(204)
   @RequirePermission('purchase_orders', 'create')
-  @ApiOperation({ summary: 'Delete a draft never submitted' })
-  remove(@CurrentAuth() auth: Authenticated, @Param('id') id: string): Promise<void> {
-    return this.orders.remove(auth, id);
+  @ApiOperation({ summary: 'Delete a draft never submitted (?expectedUpdatedAt=...)' })
+  remove(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Query() query: unknown,
+  ): Promise<void> {
+    return this.orders.remove(
+      auth,
+      id,
+      parseBody(poExpectedUpdatedAtSchema, query).expectedUpdatedAt,
+    );
   }
 }
 

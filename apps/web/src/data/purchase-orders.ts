@@ -65,7 +65,7 @@ export interface PurchaseOrdersClient {
   revise(id: string, expectedUpdatedAt: string, reason: string): Promise<PoSummary>;
   close(id: string, expectedUpdatedAt: string, reason: string): Promise<PoSummary>;
   cancel(id: string, expectedUpdatedAt: string, reason: string): Promise<PoSummary>;
-  remove(id: string): Promise<void>;
+  remove(id: string, expectedUpdatedAt: string): Promise<void>;
   exportCsv(filter?: PoListFilter): Promise<void>;
   /** Approved indents of a project with lines still open to order. */
   orderableIndents(projectId: string): Promise<OrderableIndentView[]>;
@@ -129,7 +129,8 @@ export const httpPurchaseOrdersClient: PurchaseOrdersClient = {
     post(`${path(id)}/close`, { expectedUpdatedAt, reason }),
   cancel: (id, expectedUpdatedAt, reason) =>
     post(`${path(id)}/cancel`, { expectedUpdatedAt, reason }),
-  remove: (id) => apiFetch(path(id), { method: 'DELETE' }),
+  remove: (id, expectedUpdatedAt) =>
+    apiFetch(`${path(id)}${query({ expectedUpdatedAt })}`, { method: 'DELETE' }),
   exportCsv: (filter) =>
     downloadCsv(`/purchase-orders/export${query({ ...filter })}`, 'purchase-orders.csv'),
   orderableIndents: (projectId) =>
@@ -289,7 +290,10 @@ export const useCancelPo = () =>
   usePoMutation((v: Reasoned) =>
     purchaseOrdersClient().cancel(v.id, v.expectedUpdatedAt, v.reason),
   );
-export const useDeletePo = () => usePoMutation((id: string) => purchaseOrdersClient().remove(id));
+export const useDeletePo = () =>
+  usePoMutation((v: { id: string; expectedUpdatedAt: string }) =>
+    purchaseOrdersClient().remove(v.id, v.expectedUpdatedAt),
+  );
 
 /** The GST rate lists change from Admin > Settings; open orders read the list in force. */
 export function useSaveGstRates() {

@@ -385,12 +385,17 @@ describe('drafting a purchase order', () => {
       })
       .expect(201);
     expect(added.body.lines[0].position).toBe(2);
-    await as(t.purchase)
+    const afterLine = await as(t.purchase)
       .delete(
         `/purchase-orders/${draft.id}/lines/${added.body.lines[0].id}?expectedUpdatedAt=${added.body.poUpdatedAt}`,
       )
       .expect(200);
-    await as(t.purchase).delete(`/purchase-orders/${draft.id}`).expect(204);
+    await as(t.purchase)
+      .delete(`/purchase-orders/${draft.id}?expectedUpdatedAt=${added.body.poUpdatedAt}`)
+      .expect(409);
+    await as(t.purchase)
+      .delete(`/purchase-orders/${draft.id}?expectedUpdatedAt=${afterLine.body.poUpdatedAt}`)
+      .expect(204);
     expect((await lastAudit('po.deleted'))?.entityId).toBe(draft.id);
   });
 
@@ -440,6 +445,15 @@ describe('drafting a purchase order', () => {
     ]);
     const refused = await act(t.purchase, draft.id, 'submit', {}, 409);
     expect(refused.body.code).toBe('PO_SUBMIT_REFUSED');
+
+    // A vendor with no state and no GSTIN cannot have its GST split, so the order cannot go.
+    const stateless = await vendor({ stateCode: null });
+    const unknown = await draftPo(t.purchase, p.id, stateless, [
+      { code: '03.01', quantity: '1', rate: '100' },
+    ]);
+    expect((await detail(t.purchase, unknown.id)).submitProblems).toEqual([
+      "Set the vendor's state or GSTIN in the party master so GST can be split correctly.",
+    ]);
 
     await prisma.project.update({ where: { id: p.id }, data: { status: 'ON_HOLD' } });
     const held = await as(t.purchase)
