@@ -454,7 +454,7 @@ CREATE TRIGGER "gst_rate_versions_guard"
 INSERT INTO "gst_rate_versions" ("effective_from", "rates_bp", "note")
 VALUES (DATE '2025-09-22', ARRAY[0, 25, 300, 500, 1800, 4000], 'Starting list (demo default): verify with the company''s CA before go-live.');
 
--- Purchase settings for orders (A137): over budget needs the top approver; due soon 3 days
+-- Purchase settings for orders (A146): over budget needs the top approver; due soon 3 days
 -- before delivery; standard terms (demo wording, for the company to replace).
 ALTER TABLE "purchase_settings"
   ADD CONSTRAINT "purchase_settings_po_over_budget_check" CHECK ("po_over_budget" IN ('top_approver', 'warn', 'block')),

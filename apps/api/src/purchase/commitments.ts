@@ -6,7 +6,7 @@ import { type PrismaService } from '../prisma/prisma.service';
 type Db = Tx | PrismaService;
 
 /**
- * What is already committed against a project's budget (Phase 12, A134):
+ * What is already committed against a project's budget (Phase 12, A145):
  *   - live purchase orders: their lines' taxable amounts (GST left out);
  *   - live indents: the estimated rate on what each line has NOT yet been ordered.
  * A purchase order is live once submitted (submitted, approved, sent, closed), and while a

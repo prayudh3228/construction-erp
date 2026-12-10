@@ -2381,7 +2381,7 @@ export class PurchaseOrdersService {
 
   /**
    * Close a sent order: nothing more is expected (all delivered, or the rest no longer wanted).
-   * Until goods receipts (Phase 13) a closed order keeps committing its full amount (A136).
+   * Until goods receipts (Phase 13) a closed order keeps committing its full amount (A148).
    */
   async close(auth: Authenticated, id: string, req: PoReasonRequest): Promise<PoSummary> {
     return this.prisma.$transaction(async (tx) => {
