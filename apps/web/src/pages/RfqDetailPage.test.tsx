@@ -166,9 +166,22 @@ describe('RFQ page: award', () => {
     return row;
   }
 
-  it('asks for a reason when a line goes to a vendor that is not the lowest', async () => {
+  it('lets Purchase award only the lowest quote of each line (Q13)', async () => {
     const row = quoted();
     const { user } = await openRfq(row.id);
+    await user.click(screen.getByRole('button', { name: 'Award' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Award RFQ/2026-27/0001' });
+    expect(within(dialog).getByText(/ask the Director to award this RFQ/)).toBeInTheDocument();
+    const line1 = within(dialog).getByLabelText(/^Line 1: AAC blocks/);
+    expect(
+      within(line1).getByRole('option', { name: /Demo Hardware Store.*Director only/ }),
+    ).toBeDisabled();
+    expect(within(line1).getByRole('option', { name: /\(lowest\)/ })).toBeEnabled();
+  });
+
+  it('lets the Director award a vendor that is not the lowest, with a reason', async () => {
+    const row = quoted();
+    const { user } = await openRfq(row.id, roleAccess('director'));
     await user.click(screen.getByRole('button', { name: 'Award' }));
     const dialog = await screen.findByRole('dialog', { name: 'Award RFQ/2026-27/0001' });
     const line1 = within(dialog).getByLabelText(/^Line 1: AAC blocks/);

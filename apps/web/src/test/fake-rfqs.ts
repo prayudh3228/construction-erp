@@ -435,6 +435,7 @@ export class FakeRfqs implements RfqsClient {
         addVendors: (draft || sent) && has('create'),
         enterQuotes: sent && has('edit'),
         award: sent && row.quotes.length > 0 && has('approve'),
+        awardAboveLowest: !!access && can(access, 'rfq_award_exceptions', 'approve'),
         revokeAward: row.status === 'awarded' && has('approve'),
         cancel: sent && has('edit'),
         export: has('export'),
@@ -697,7 +698,7 @@ export class FakeRfqs implements RfqsClient {
   });
 
   award = vi.fn(async (id: string, input: AwardRfqRequest) => {
-    this.need('approve');
+    const access = this.need('approve');
     const row = this.find(id);
     this.fresh(row, input.expectedUpdatedAt, ['sent']);
     const { comparison, gst } = this.compare(row);
@@ -709,6 +710,7 @@ export class FakeRfqs implements RfqsClient {
         minQuotes: fakeIndents.settings.rfqMinQuotes,
         validQuotes: row.quotes.filter((q) => q.input.validUntil >= FAKE_RFQ_TODAY).length,
         note: input.note,
+        mayAwardAboveLowest: can(access, 'rfq_award_exceptions', 'approve'),
       },
     );
     if (problems.length) {
