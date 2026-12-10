@@ -569,6 +569,44 @@ export class PartiesService {
           tx,
         );
       }
+      // RFQ invitations (Phase 11) move too, quotes and awards with them (they hang off the
+      // invitation). One RFQ cannot invite both parties, so that refuses the merge.
+      const invited = await tx.rfqVendor.findMany({
+        where: { partyId: id },
+        select: { id: true, rfqId: true, rfq: { select: { number: true } } },
+      });
+      if (invited.length) {
+        const both = await tx.rfqVendor.findFirst({
+          where: { partyId: req.intoId, rfqId: { in: invited.map((v) => v.rfqId) } },
+          select: { rfq: { select: { number: true } } },
+        });
+        if (both) {
+          throw refuse(
+            `Both parties are invited to ${both.rfq.number ?? 'a draft RFQ'}. Take one of them off it first.`,
+          );
+        }
+        await tx.rfqVendor.updateMany({ where: { partyId: id }, data: { partyId: req.intoId } });
+        // Open RFQs changed, so anyone holding an older copy gets a stale-write conflict.
+        await tx.rfq.updateMany({
+          where: { id: { in: invited.map((v) => v.rfqId) }, status: { in: ['DRAFT', 'SENT'] } },
+          data: { updatedAt: new Date() },
+        });
+        for (const v of invited) {
+          await this.audit.record(
+            {
+              event: 'rfq.updated',
+              area: 'rfqs',
+              summary: `Changed ${v.rfq.number ?? 'a draft RFQ'}: vendor ${source.tallyName} merged into ${target.tallyName}`,
+              entityType: 'rfq',
+              entityId: v.rfqId,
+              entityLabel: v.rfq.number ?? 'Draft RFQ',
+              changes: [{ field: 'vendor', from: source.tallyName, to: target.tallyName }],
+              details: { partyMerge: true },
+            },
+            tx,
+          );
+        }
+      }
       // The duplicate's bank accounts are switched off, so nobody pays to them by mistake; they
       // stay on record for history (A92).
       const banks = await tx.partyBankAccount.updateMany({

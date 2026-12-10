@@ -188,7 +188,7 @@ describe('Indent page: site engineer raises an indent', () => {
   });
 
   it('cannot submit over budget when the rule is "block"', async () => {
-    fakeIndents.settings = { indentOverBudget: 'block' };
+    fakeIndents.settings = { ...fakeIndents.settings, indentOverBudget: 'block' };
     const { user } = await openIndent(/Podium waterproofing/, roleAccess('purchase'));
     // Withdraw the submitted podium indent to a draft first (purchase may change others' indents).
     await user.click(await screen.findByRole('button', { name: 'Withdraw' }));

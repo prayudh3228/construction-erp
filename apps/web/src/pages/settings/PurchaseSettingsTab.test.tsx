@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '@/test/axe';
 import { roleAccess, signIn } from '@/test/fake-auth';
@@ -61,5 +61,31 @@ describe('Company settings: Purchase', () => {
   it('has no axe violations', async () => {
     const { container } = await openTab();
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe('Company settings: Purchase, quotes', () => {
+  it('saves the GST rule for landed cost and the minimum quotes', async () => {
+    const { user } = await openTab();
+    expect(screen.getByRole('radio', { name: /By project type/ })).toBeChecked();
+    expect(screen.getByLabelText('Minimum valid quotes before an award')).toHaveValue('3');
+    await user.click(screen.getByRole('radio', { name: /Never include GST/ }));
+    const min = screen.getByLabelText('Minimum valid quotes before an award');
+    await user.clear(min);
+    await user.type(min, '2');
+    await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
+    await waitFor(() => expect(fakeIndents.settings.rfqGstInLandedCost).toBe('never'));
+    expect(fakeIndents.settings.rfqGstInLandedCost).toBe('never');
+    expect(fakeIndents.settings.rfqMinQuotes).toBe(2);
+  });
+
+  it('refuses a minimum outside 1 to 10', async () => {
+    const { user } = await openTab();
+    const min = screen.getByLabelText('Minimum valid quotes before an award');
+    await user.clear(min);
+    await user.type(min, '0');
+    await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
+    expect(await screen.findByText('Enter a whole number from 1 to 10.')).toBeInTheDocument();
+    expect(fakeIndents.saveSettings).not.toHaveBeenCalled();
   });
 });
