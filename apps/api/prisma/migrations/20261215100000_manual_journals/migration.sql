@@ -61,8 +61,8 @@ INSERT INTO "journal_accounts" ("code","name","type") VALUES
  ('4000','Construction revenue','INCOME'),('5000','Materials expense','EXPENSE'),('5100','Labour expense','EXPENSE'),
  ('5200','Site overheads','EXPENSE'),('5300','Plant and equipment expense','EXPENSE');
 
-INSERT INTO "approval_policy_versions" ("id","subject","effective_from","mode","self_approval","note")
-VALUES (gen_random_uuid(),'journal','2026-04-01','single',false,'Demo manual journal limits; verify with the company before go-live.')
+INSERT INTO "approval_policy_versions" ("id","subject","effective_from","mode","self_approval","note","updated_at")
+VALUES (gen_random_uuid(),'journal','2026-04-01','single',false,'Demo manual journal limits; verify with the company before go-live.',CURRENT_TIMESTAMP)
 ON CONFLICT ("subject","effective_from") DO NOTHING;
 INSERT INTO "approval_levels" ("version_id","position","role_key","up_to_paise")
 SELECT p."id",1,r."key",5000000000 FROM "approval_policy_versions" p CROSS JOIN "roles" r

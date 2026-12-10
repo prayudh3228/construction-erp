@@ -7,7 +7,7 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NumberingService } from '../settings/numbering.service';
 import { type LabourStatementInput } from '@erp/shared';
-type LabourRow = Prisma.LabourStatementGetPayload<{}> & {
+type LabourRow = Prisma.LabourStatementGetPayload<object> & {
   project?: { code: string; name: string };
   contractor?: { legalName: string; tallyName: string | null };
 };
