@@ -75,6 +75,8 @@ describe('auth environment', () => {
   const base = {
     DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
     AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64'),
+    FILE_SCAN_REQUIRED: 'true',
+    FILE_SCAN_HOST: 'clamav',
   };
 
   it('has safe defaults: 30 min idle, 12 h max, 5 tries then 15 min lock, demo off', () => {

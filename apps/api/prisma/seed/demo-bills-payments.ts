@@ -176,6 +176,7 @@ export function demoBillsPaymentsSeed(): Seed {
           methodLabel: 'Bank transfer',
           reference: 'DEMO-UTR-001',
           totalPaise: paymentAmount,
+          grossPaise: paymentAmount,
           status: 'DRAFT',
           approvalPolicyId: paymentPolicy.id,
           routeAmountPaise: paymentAmount,
