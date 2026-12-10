@@ -12,6 +12,7 @@ export function JournalAccountsTab({ canEdit }: { canEdit: boolean }) {
   const save = useSaveJournalAccounts();
   const [rows, setRows] = useState<AccountDraft[]>([]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable account rows from saved settings
     if (query.data) setRows(query.data.map((a) => ({ ...a })));
   }, [query.data]);
   if (query.isLoading) return <LoadingState label="Loading chart of accounts…" />;

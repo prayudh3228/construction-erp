@@ -18,7 +18,11 @@ export class FileScanner {
     try {
       const result = await this.scanWithClam(data);
       if (result.includes('FOUND')) {
-        throw apiError(400, DOCUMENT_ERROR_CODES.fileRefused, 'The file did not pass the malware scan.');
+        throw apiError(
+          400,
+          DOCUMENT_ERROR_CODES.fileRefused,
+          'The file did not pass the malware scan.',
+        );
       }
       if (!result.includes('OK')) throw this.unavailable();
     } catch (error) {
@@ -70,6 +74,10 @@ export class FileScanner {
   }
 
   private unavailable() {
-    return apiError(503, DOCUMENT_ERROR_CODES.storageFailed, 'The malware scanner is unavailable; the file was not accepted.');
+    return apiError(
+      503,
+      DOCUMENT_ERROR_CODES.storageFailed,
+      'The malware scanner is unavailable; the file was not accepted.',
+    );
   }
 }

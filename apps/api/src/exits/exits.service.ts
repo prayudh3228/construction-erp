@@ -6,13 +6,16 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { type EmployeeExitInput, type EmployeeExitValues } from '@erp/shared';
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
+type ExitRow = Prisma.EmployeeExitGetPayload<{}> & {
+  employee?: { id: string; code: string; name: string; status: string };
+};
 @Injectable()
 export class ExitService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
-  private view(r: any) {
+  private view(r: ExitRow) {
     return {
       ...r,
       lastWorkingDate: r.lastWorkingDate.toISOString().slice(0, 10),

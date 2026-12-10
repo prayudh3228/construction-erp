@@ -7,6 +7,10 @@ import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NumberingService } from '../settings/numbering.service';
 import { type LabourStatementInput } from '@erp/shared';
+type LabourRow = Prisma.LabourStatementGetPayload<{}> & {
+  project?: { code: string; name: string };
+  contractor?: { legalName: string; tallyName: string | null };
+};
 @Injectable()
 export class LabourService {
   constructor(
@@ -18,7 +22,7 @@ export class LabourService {
   private where(a: Authenticated): Prisma.LabourStatementWhereInput {
     return a.role.allProjects ? {} : { project: { assignments: { some: { userId: a.user.id } } } };
   }
-  private view(r: any) {
+  private view(r: LabourRow) {
     return {
       ...r,
       grossPaise: r.grossPaise.toString(),

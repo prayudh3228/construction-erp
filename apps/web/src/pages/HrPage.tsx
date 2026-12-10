@@ -84,10 +84,12 @@ export function HrPage() {
     active: true,
   });
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable leave settings from the server
     if (settings.data) setLeaveTypes(settings.data.leaveTypes);
   }, [settings.data]);
   useEffect(() => {
     if (!employeeId)
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- select a default employee after options load
       setEmployeeId(
         employees.data?.find((e) => e.status === 'active')?.id ??
           attendanceEmployees.data?.[0]?.id ??

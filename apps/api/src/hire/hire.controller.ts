@@ -1,8 +1,13 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-  createHireAgreementSchema, createHireLogSchema, hireExpectedUpdatedAtSchema,
-  hireListQuerySchema, hireNoteSchema, hireReasonSchema, hireReturnSchema,
+  createHireAgreementSchema,
+  createHireLogSchema,
+  hireExpectedUpdatedAtSchema,
+  hireListQuerySchema,
+  hireNoteSchema,
+  hireReasonSchema,
+  hireReturnSchema,
   type HireAgreementView,
 } from '@erp/shared';
 import { CurrentAuth } from '../auth/decorators';
@@ -49,47 +54,83 @@ export class HireController {
 
   @Post(':id/submit')
   @RequirePermission('hire', 'create')
-  submit(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
-    return this.hire.submit(auth, id, parseBody(hireExpectedUpdatedAtSchema, body).expectedUpdatedAt);
+  submit(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
+    return this.hire.submit(
+      auth,
+      id,
+      parseBody(hireExpectedUpdatedAtSchema, body).expectedUpdatedAt,
+    );
   }
 
   @Post(':id/approve')
   @RequirePermission('hire', 'approve')
-  approve(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
+  approve(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
     const req = parseBody(hireNoteSchema, body);
     return this.hire.approve(auth, id, req.expectedUpdatedAt, req.note);
   }
 
   @Post(':id/return')
   @RequirePermission('hire', 'approve')
-  returnToDraft(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
+  returnToDraft(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
     const req = parseBody(hireReasonSchema, body);
     return this.hire.returnToDraft(auth, id, req.expectedUpdatedAt, req.note);
   }
 
   @Post(':id/activate')
   @RequirePermission('hire', 'edit')
-  activate(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
-    return this.hire.activate(auth, id, parseBody(hireExpectedUpdatedAtSchema, body).expectedUpdatedAt);
+  activate(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
+    return this.hire.activate(
+      auth,
+      id,
+      parseBody(hireExpectedUpdatedAtSchema, body).expectedUpdatedAt,
+    );
   }
 
   @Post(':id/return-equipment')
   @RequirePermission('hire', 'edit')
-  returnEquipment(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
+  returnEquipment(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
     const req = parseBody(hireReturnSchema, body);
     return this.hire.returnEquipment(auth, id, req.expectedUpdatedAt, req.actualReturn, req.note);
   }
 
   @Post(':id/close')
   @RequirePermission('hire', 'edit')
-  close(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
+  close(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
     const req = parseBody(hireReasonSchema, body);
     return this.hire.close(auth, id, req.expectedUpdatedAt, req.note);
   }
 
   @Post(':id/logs')
   @RequirePermission('hire', 'create')
-  addLog(@CurrentAuth() auth: Authenticated, @Param('id') id: string, @Body() body: unknown): Promise<HireAgreementView> {
+  addLog(
+    @CurrentAuth() auth: Authenticated,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ): Promise<HireAgreementView> {
     return this.hire.addLog(auth, id, parseBody(createHireLogSchema, body));
   }
 }

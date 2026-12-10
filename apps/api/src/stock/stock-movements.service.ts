@@ -17,8 +17,7 @@ const quantityUnits = (v: Prisma.Decimal) => {
   const [whole, fraction = ''] = v.toFixed(3).split('.');
   return BigInt(whole!) * 1000n + BigInt(fraction);
 };
-const roundDiv = (n: bigint, d: bigint): bigint =>
-  n < 0n ? -roundDiv(-n, d) : (n + d / 2n) / d;
+const roundDiv = (n: bigint, d: bigint): bigint => (n < 0n ? -roundDiv(-n, d) : (n + d / 2n) / d);
 const issueInclude = {
   project: { select: { code: true } },
   location: { select: { name: true } },

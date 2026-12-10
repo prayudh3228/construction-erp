@@ -94,7 +94,7 @@ export function AccountsPage() {
   const [paymentDate, setPaymentDate] = useState(today());
   const [method, setMethod] = useState('bank_transfer');
   const [reference, setReference] = useState('');
-  const [actionNotes, setActionNotes] = useState<Record<string, string>>({});
+  const actionNotes: Record<string, string> = {};
   const [editingBill, setEditingBill] = useState<{ id: string; expectedUpdatedAt: string } | null>(
     null,
   );
@@ -149,6 +149,7 @@ export function AccountsPage() {
 
   useEffect(() => {
     if (paymentMethods.data?.length && !paymentMethods.data.some((x) => x.key === method))
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- choose the company default for an untouched form field
       setMethod(paymentMethods.data[0]!.key);
   }, [paymentMethods.data, method]);
 

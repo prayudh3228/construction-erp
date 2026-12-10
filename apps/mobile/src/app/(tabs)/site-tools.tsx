@@ -7,7 +7,7 @@ import { apiFetch, errorMessage } from '@/lib/api';
 import { sessionToken, useSession } from '@/state/session';
 import { useCurrentSiteId } from '@/state/site';
 import { Screen } from '@/components/Screen';
-import { AppText, Badge, Button, Card, EmptyState } from '@/components/ui';
+import { AppText, Button, Card, EmptyState } from '@/components/ui';
 import { colors, radii, space } from '@/theme';
 
 type Task = 'receive' | 'issue' | 'voucher';

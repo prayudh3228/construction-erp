@@ -24,7 +24,12 @@ import { PrismaService } from '../prisma/prisma.service';
       provide: DatabaseAttemptLimiter,
       inject: [PrismaService, CLOCK, ENV],
       useFactory: (db: PrismaService, clock: Clock, env: Env) =>
-        new DatabaseAttemptLimiter(db, clock, env.AUTH_IP_MAX_FAILURES, env.AUTH_IP_WINDOW_MINUTES * 60_000),
+        new DatabaseAttemptLimiter(
+          db,
+          clock,
+          env.AUTH_IP_MAX_FAILURES,
+          env.AUTH_IP_WINDOW_MINUTES * 60_000,
+        ),
     },
     // Global: every route in every module is signed-in-only unless marked @Public().
     { provide: APP_GUARD, useClass: AuthGuard },

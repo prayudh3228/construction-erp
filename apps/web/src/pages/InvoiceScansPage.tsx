@@ -37,9 +37,7 @@ const today = () => toIsoDateInIndia(new Date());
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 const money = (value: string) => formatINR(fromPaiseString(value));
 function parseDate(text: string): string | undefined {
-  const found = text.match(
-    /(?:invoice\s*)?date\s*[:#-]?\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/i,
-  );
+  const found = text.match(/(?:invoice\s*)?date\s*[:#-]?\s*(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/i);
   if (!found) return undefined;
   const day = Number(found[1]),
     month = Number(found[2]),
@@ -55,7 +53,7 @@ function parseDate(text: string): string | undefined {
 }
 function parseInvoiceNumber(text: string): string | undefined {
   return text
-    .match(/(?:invoice\s*(?:no\.?|number|#)|inv\.?\s*#)\s*[:#-]?\s*([A-Z0-9][A-Z0-9\/-]{2,})/i)?.[1]
+    .match(/(?:invoice\s*(?:no\.?|number|#)|inv\.?\s*#)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/-]{2,})/i)?.[1]
     ?.slice(0, 80);
 }
 function parseTotal(text: string): string | undefined {

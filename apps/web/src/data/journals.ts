@@ -110,7 +110,7 @@ export function useUpdateJournal() {
     onSuccess: () => q.invalidateQueries({ queryKey: key }),
   });
 }
-function actionMutation(
+function useActionMutation(
   fn: (id: string, expectedUpdatedAt: string, note: string) => Promise<JournalView>,
 ) {
   const q = useQueryClient();
@@ -135,8 +135,8 @@ export const useSubmitJournal = () => {
     onSuccess: () => q.invalidateQueries({ queryKey: key }),
   });
 };
-export const useApproveJournal = () => actionMutation(journalsClient.approve);
-export const useReturnJournal = () => actionMutation(journalsClient.return);
+export const useApproveJournal = () => useActionMutation(journalsClient.approve);
+export const useReturnJournal = () => useActionMutation(journalsClient.return);
 export function useTrialBalance(from: string, to: string, enabled = true) {
   return useQuery({
     queryKey: ['journals', 'trial-balance', from, to],

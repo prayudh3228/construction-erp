@@ -5,6 +5,7 @@ import { ProjectAccessService } from '../access/project-access.service';
 import { apiError } from '../common/api-error';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { type SiteReportValues } from '@erp/shared';
 const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
 @Injectable()
 export class SiteReportsService {
@@ -68,7 +69,12 @@ export class SiteReportsService {
       return row;
     });
   }
-  async update(a: Authenticated, id: string, expectedUpdatedAt: string, v: any) {
+  async update(
+    a: Authenticated,
+    id: string,
+    expectedUpdatedAt: string,
+    v: Omit<SiteReportValues, 'projectId' | 'reportDate'>,
+  ) {
     return this.db.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM site_reports WHERE id=${id}::uuid FOR UPDATE`;
       const old = await tx.siteReport.findFirst({ where: { id, ...this.where(a) } });

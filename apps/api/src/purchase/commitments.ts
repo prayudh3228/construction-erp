@@ -37,13 +37,23 @@ export async function orderedByIndentLine(
       indentLineId: { in: [...indentLineIds] },
       po: { ...PO_LIVE_WHERE, ...(excludePoId ? { id: { not: excludePoId } } : {}) },
     },
-    include: { po: { select: { status: true } }, goodsReceiptLines: { where: { receipt: { status: 'POSTED' } }, select: { acceptedQty: true } } },
+    include: {
+      po: { select: { status: true } },
+      goodsReceiptLines: {
+        where: { receipt: { status: 'POSTED' } },
+        select: { acceptedQty: true },
+      },
+    },
   });
   for (const row of rows) {
     if (!row.indentLineId) continue;
-    const quantity = row.po.status === 'CLOSED'
-      ? row.goodsReceiptLines.reduce((total, receipt) => total.add(receipt.acceptedQty), new Prisma.Decimal(0))
-      : row.quantity;
+    const quantity =
+      row.po.status === 'CLOSED'
+        ? row.goodsReceiptLines.reduce(
+            (total, receipt) => total.add(receipt.acceptedQty),
+            new Prisma.Decimal(0),
+          )
+        : row.quantity;
     const next = new Prisma.Decimal(out.get(row.indentLineId) ?? '0').add(quantity);
     out.set(row.indentLineId, next.toFixed(3));
   }
@@ -81,17 +91,28 @@ export async function committedByCode(
     },
     include: {
       po: { select: { status: true, supplyType: true, project: { select: { type: true } } } },
-      goodsReceiptLines: { where: { receipt: { status: 'POSTED' } }, select: { acceptedQty: true } },
+      goodsReceiptLines: {
+        where: { receipt: { status: 'POSTED' } },
+        select: { acceptedQty: true },
+      },
     },
   });
   for (const row of poRows) {
     if (!row.costCodeId) continue;
     let amount = row.taxablePaise ?? 0n;
     if (row.po.status === 'CLOSED') {
-      const received = row.goodsReceiptLines.reduce((total, receipt) => total.add(receipt.acceptedQty), new Prisma.Decimal(0)).toFixed(3);
+      const received = row.goodsReceiptLines
+        .reduce((total, receipt) => total.add(receipt.acceptedQty), new Prisma.Decimal(0))
+        .toFixed(3);
       if (row.ratePaise === null) amount = 0n;
       else {
-        const money = poLineMoney(received, row.ratePaise as Paise, row.discountBp, row.gstRateBp ?? 0, row.po.supplyType === 'inter' ? 'inter' : 'intra');
+        const money = poLineMoney(
+          received,
+          row.ratePaise as Paise,
+          row.discountBp,
+          row.gstRateBp ?? 0,
+          row.po.supplyType === 'inter' ? 'inter' : 'intra',
+        );
         amount = includeGst(row.po.project.type) ? money.total : money.taxable;
       }
     } else if (includeGst(row.po.project.type)) {

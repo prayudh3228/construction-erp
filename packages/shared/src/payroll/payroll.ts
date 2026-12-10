@@ -20,13 +20,36 @@ export const employeePaySchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 export const payrollRunSchema = z.object({ period: month });
-export const payrollActionSchema = z.object({ expectedUpdatedAt: z.string().datetime({ offset: true }), note: z.string().trim().max(500).optional() });
+export const payrollActionSchema = z.object({
+  expectedUpdatedAt: z.string().datetime({ offset: true }),
+  note: z.string().trim().max(500).optional(),
+});
 export type PayrollPolicyInput = z.infer<typeof payrollPolicySchema>;
 export type EmployeePayInput = z.infer<typeof employeePaySchema>;
 export type PayrollRunInput = z.infer<typeof payrollRunSchema>;
 export type PayrollRunView = {
-  id: string; period: string; status: 'draft' | 'submitted' | 'approved' | 'paid';
-  employeeCount: number; grossPaise: string; employeeDeductionsPaise: string;
-  employerContributionsPaise: string; netPaise: string; updatedAt: string;
-  slips: Array<{ id: string; employeeId: string; employeeCode: string; employeeName: string; calendarDays: number; payableDays: number; grossPaise: string; employeePfPaise: string; employeeEsiPaise: string; professionalTaxPaise: string; incomeTaxPaise: string; employerContributionsPaise: string; netPaise: string }>;
+  id: string;
+  period: string;
+  status: 'draft' | 'submitted' | 'approved' | 'paid';
+  employeeCount: number;
+  grossPaise: string;
+  employeeDeductionsPaise: string;
+  employerContributionsPaise: string;
+  netPaise: string;
+  updatedAt: string;
+  slips: Array<{
+    id: string;
+    employeeId: string;
+    employeeCode: string;
+    employeeName: string;
+    calendarDays: number;
+    payableDays: number;
+    grossPaise: string;
+    employeePfPaise: string;
+    employeeEsiPaise: string;
+    professionalTaxPaise: string;
+    incomeTaxPaise: string;
+    employerContributionsPaise: string;
+    netPaise: string;
+  }>;
 };

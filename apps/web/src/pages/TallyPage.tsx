@@ -40,13 +40,17 @@ export function TallyPage() {
   const mappingRows = mappingsQuery.data ?? [];
   const reconciliation = useTallyReconciliation(selectedBatch, canView);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- populate the editable mapping form from query results
     setLedgerNames(
       Object.fromEntries(mappingRows.map((row) => [row.accountId, row.ledgerName ?? ''])),
     );
   }, [mappingsQuery.data]);
   const batchOptions = useMemo(() => importsQuery.data ?? [], [importsQuery.data]);
   useEffect(() => {
-    if (!selectedBatch && batchOptions.length) setSelectedBatch(batchOptions[0]!.id);
+    if (!selectedBatch && batchOptions.length) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- choose the first available reconciliation batch
+      setSelectedBatch(batchOptions[0]!.id);
+    }
   }, [batchOptions, selectedBatch]);
   const saveMappings = (event: FormEvent) => {
     event.preventDefault();

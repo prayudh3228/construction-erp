@@ -64,6 +64,7 @@ export function SalesPage() {
   const [section, setSection] = useState<'leads' | 'units' | 'bookings'>('leads');
   useEffect(() => {
     if (!projectId && projects.data?.length)
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- default to the first development project when options arrive
       setProjectId(projects.data.find((p) => p.type === 'development')?.id ?? '');
   }, [projectId, projects.data]);
   const developmentProjects = (projects.data ?? []).filter((p) => p.type === 'development');

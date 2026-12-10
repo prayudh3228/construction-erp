@@ -83,7 +83,7 @@ export const useSalesInvoiceRates = (date: string) =>
     enabled: !!date,
   });
 
-function mutate<TInput, TOutput>(path: string, method: 'POST' | 'PUT') {
+function useSalesMutation<TInput, TOutput>(path: string, method: 'POST' | 'PUT') {
   const q = useQueryClient();
   return useMutation({
     mutationFn: (body: TInput) => apiFetch(path, { method, body, schema: as<TOutput>() }),
@@ -93,7 +93,7 @@ function mutate<TInput, TOutput>(path: string, method: 'POST' | 'PUT') {
   });
 }
 export const useCreateSalesLead = () =>
-  mutate<SalesLeadInput, SalesLeadView>('/sales/leads', 'POST');
+  useSalesMutation<SalesLeadInput, SalesLeadView>('/sales/leads', 'POST');
 export const useUpdateSalesLead = () => {
   const q = useQueryClient();
   return useMutation({
@@ -117,7 +117,7 @@ export const useUpdateSalesLead = () => {
   });
 };
 export const useCreateSalesUnit = () =>
-  mutate<SalesUnitInput, SalesUnitView>('/sales/units', 'POST');
+  useSalesMutation<SalesUnitInput, SalesUnitView>('/sales/units', 'POST');
 export const useUpdateSalesUnit = () => {
   const q = useQueryClient();
   return useMutation({
@@ -141,7 +141,7 @@ export const useUpdateSalesUnit = () => {
   });
 };
 export const useCreateSalesBooking = () =>
-  mutate<SalesBookingInput, SalesBookingView>('/sales/bookings', 'POST');
+  useSalesMutation<SalesBookingInput, SalesBookingView>('/sales/bookings', 'POST');
 export const useSalesBookingAction = () => {
   const q = useQueryClient();
   return useMutation({

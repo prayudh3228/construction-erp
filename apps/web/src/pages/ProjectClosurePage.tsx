@@ -31,6 +31,7 @@ export function ProjectClosurePage() {
   const [note, setNote] = useState('');
   useEffect(() => {
     if (closure.data) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate the editable closure form from the saved record
       setItems(closure.data.items);
       setNote(closure.data.note);
     } else if (!closure.isPending && template.data) {

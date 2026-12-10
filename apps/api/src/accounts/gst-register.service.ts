@@ -140,7 +140,11 @@ export class GstRegisterService {
       );
       const billTax = sums.cgst + sums.sgst + sums.igst;
       if (input.status === 'eligible' && BigInt(input.statementTaxPaise!) !== billTax)
-        throw apiError(HttpStatus.CONFLICT, 'GST_STATEMENT_AMOUNT_MISMATCH', 'The supplier statement tax amount must match the bill tax before marking input credit eligible.');
+        throw apiError(
+          HttpStatus.CONFLICT,
+          'GST_STATEMENT_AMOUNT_MISMATCH',
+          'The supplier statement tax amount must match the bill tax before marking input credit eligible.',
+        );
       const review = existing
         ? await tx.gstCreditReview.update({
             where: { id: existing.id },

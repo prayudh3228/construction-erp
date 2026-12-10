@@ -38,8 +38,8 @@ export default function CaptureScreen() {
     [siteId],
   );
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void listRecentCaptures(siteId ?? undefined).then(setItems);
+  }, [siteId]);
   useEffect(() => {
     if (connectivity === 'online') void syncPendingAttendance().then(refresh);
   }, [connectivity, refresh]);

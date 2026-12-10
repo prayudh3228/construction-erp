@@ -249,8 +249,8 @@ export function RevisionsPanel({ revisions }: { revisions: PoDetail['revisions']
         {revisions.map((r) => (
           <li key={r.revision}>
             <span className="font-medium">Revision {r.revision}</span> was approved at{' '}
-            {r.total === null ? 'Total hidden for Stores.' : <Money value={paiseOf(r.total)} />}. Changed by {r.createdByName ?? 'unknown'} on{' '}
-            {showInstant(r.createdAt)}: {r.reason}
+            {r.total === null ? 'Total hidden for Stores.' : <Money value={paiseOf(r.total)} />}.
+            Changed by {r.createdByName ?? 'unknown'} on {showInstant(r.createdAt)}: {r.reason}
           </li>
         ))}
       </ul>

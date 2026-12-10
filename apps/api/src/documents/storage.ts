@@ -95,14 +95,17 @@ export class S3Storage implements DocumentStorage {
     const now = new Date();
     const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
     const date = amzDate.slice(0, 8);
-    const bodyHash = createHash('sha256').update(data ?? Buffer.alloc(0)).digest('hex');
+    const bodyHash = createHash('sha256')
+      .update(data ?? Buffer.alloc(0))
+      .digest('hex');
     const headers = `host:${url.host}\nx-amz-content-sha256:${bodyHash}\nx-amz-date:${amzDate}\n`;
     const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
     const canonical = `${method}\n${url.pathname}\n\n${headers}\n${signedHeaders}\n${bodyHash}`;
     const scope = `${date}/${this.region}/s3/aws4_request`;
     const stringToSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${createHash('sha256').update(canonical).digest('hex')}`;
     const signature = createHmac('sha256', signingKey(this.secretKey, date, this.region))
-      .update(stringToSign).digest('hex');
+      .update(stringToSign)
+      .digest('hex');
     const authorization = `AWS4-HMAC-SHA256 Credential=${this.accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
     return fetch(url, {
       method,
@@ -112,7 +115,12 @@ export class S3Storage implements DocumentStorage {
         authorization,
       },
       ...(data
-        ? { body: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer }
+        ? {
+            body: data.buffer.slice(
+              data.byteOffset,
+              data.byteOffset + data.byteLength,
+            ) as ArrayBuffer,
+          }
         : {}),
       signal: AbortSignal.timeout(30_000),
     });
@@ -131,15 +139,20 @@ export class S3Storage implements DocumentStorage {
 
   async remove(key: string): Promise<void> {
     const response = await this.request('DELETE', key);
-    if (!response.ok && response.status !== 404) throw new Error(`S3 delete failed (${response.status})`);
+    if (!response.ok && response.status !== 404)
+      throw new Error(`S3 delete failed (${response.status})`);
   }
 }
 
 function awsEncode(value: string) {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return encodeURIComponent(value).replace(
+    /[!'()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
 }
 
 function signingKey(secret: string, date: string, region: string) {
-  const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).update(value).digest();
+  const hmac = (key: Buffer | string, value: string) =>
+    createHmac('sha256', key).update(value).digest();
   return hmac(hmac(hmac(hmac(`AWS4${secret}`, date), region), 's3'), 'aws4_request');
 }

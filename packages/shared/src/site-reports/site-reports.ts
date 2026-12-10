@@ -20,3 +20,4 @@ export const siteReportActionSchema = z.object({
   expectedUpdatedAt: z.string().datetime({ offset: true }),
   note: z.string().trim().max(500).optional(),
 });
+export type SiteReportValues = z.infer<typeof siteReportSchema>;

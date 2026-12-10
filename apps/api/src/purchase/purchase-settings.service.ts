@@ -37,7 +37,7 @@ export async function purchaseSettingsOf(db: Db): Promise<PurchaseSettings> {
     rfqMinQuotes: minQuotes,
     poOverBudget: rule(row.poOverBudget, DEFAULT_PURCHASE_SETTINGS.poOverBudget),
     poGstInBudget: (PO_GST_BUDGET_RULES as readonly string[]).includes(row.poGstInBudget)
-      ? row.poGstInBudget as PoGstBudgetRule
+      ? (row.poGstInBudget as PoGstBudgetRule)
       : DEFAULT_PURCHASE_SETTINGS.poGstInBudget,
     poDueSoonDays: row.poDueSoonDays,
     poTerms: row.poTerms,

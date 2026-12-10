@@ -17,6 +17,7 @@ export function SalesSettingsTab({ canEdit }: { canEdit: boolean }) {
   );
   useEffect(() => {
     if (!settings.data) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate the editable sales settings form from its query
     setLeadSources(settings.data.leadSources.join('\n'));
     setUnitTypes(settings.data.unitTypes.join('\n'));
     setCollectionMethods(settings.data.collectionMethods.join('\n'));

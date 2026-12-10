@@ -69,6 +69,7 @@ function AccountsPaymentMethodsSection({ canEdit }: { canEdit: boolean }) {
   const save = useSaveAccountsSettings();
   const [methods, setMethods] = useState<{ key: string; label: string }[]>([]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable payment methods from saved settings
     if (query.data) setMethods(query.data.paymentMethods);
   }, [query.data]);
   if (query.isPending) return <LoadingState label="Loading payment method settings…" />;
@@ -173,6 +174,7 @@ function HireDefaultsSection({ canEdit }: { canEdit: boolean }) {
   const save = useSaveHireSettings();
   const [defaultTerms, setDefaultTerms] = useState('');
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable agreement terms from saved settings
     if (query.data) setDefaultTerms(query.data.defaultTerms);
   }, [query.data]);
   if (query.isPending) return <LoadingState label="Loading hire defaults…" />;

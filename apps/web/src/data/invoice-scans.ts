@@ -79,18 +79,18 @@ export function useInvoiceScanLanguage(enabled = true) {
     enabled,
   });
 }
-function mutateAndRefresh<TInput, TOutput>(mutationFn: (input: TInput) => Promise<TOutput>) {
+function useMutateAndRefresh<TInput, TOutput>(mutationFn: (input: TInput) => Promise<TOutput>) {
   const q = useQueryClient();
   return useMutation({ mutationFn, onSuccess: () => q.invalidateQueries({ queryKey: listKey }) });
 }
 export const useUploadInvoiceFile = () =>
-  mutateAndRefresh(
+  useMutateAndRefresh(
     ({ projectId, folderId, file }: { projectId: string; folderId: string; file: File }) =>
       invoiceScansClient.uploadFile(projectId, folderId, file),
   );
-export const useCreateInvoiceScan = () => mutateAndRefresh(invoiceScansClient.create);
+export const useCreateInvoiceScan = () => useMutateAndRefresh(invoiceScansClient.create);
 export const useReviewInvoiceScan = () =>
-  mutateAndRefresh(
+  useMutateAndRefresh(
     ({
       id,
       expectedUpdatedAt,
@@ -102,7 +102,7 @@ export const useReviewInvoiceScan = () =>
     }) => invoiceScansClient.review(id, expectedUpdatedAt, values),
   );
 export const useMakeScanBillDraft = () =>
-  mutateAndRefresh(({ id, expectedUpdatedAt }: { id: string; expectedUpdatedAt: string }) =>
+  useMutateAndRefresh(({ id, expectedUpdatedAt }: { id: string; expectedUpdatedAt: string }) =>
     invoiceScansClient.makeBillDraft(id, expectedUpdatedAt),
   );
 export function useSaveInvoiceScanSettings() {

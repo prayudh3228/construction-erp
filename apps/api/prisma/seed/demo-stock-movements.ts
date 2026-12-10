@@ -165,7 +165,7 @@ export function demoStockMovementsSeed(): Seed {
             issuedAt: morning(transferredOn),
           },
         });
-        const period = financialYearOf(transferredOn).label
+        const period = financialYearOf(transferredOn).label;
         await tx.numberCounter.upsert({
           where: {
             seriesKey_period_scopeKey: { seriesKey: 'stock_transfer', period, scopeKey: 'company' },

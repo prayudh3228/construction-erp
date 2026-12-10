@@ -10,6 +10,7 @@ export function InvoiceScanSettingsTab({ canEdit }: { canEdit: boolean }) {
   const save = useSaveInvoiceScanSettings();
   const [language, setLanguage] = useState<OcrLanguage>('eng');
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate the editable form from saved settings
     if (query.data) setLanguage(query.data.language);
   }, [query.data]);
   if (query.isLoading) return <LoadingState label="Loading invoice scan settings…" />;

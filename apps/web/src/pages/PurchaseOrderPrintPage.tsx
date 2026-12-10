@@ -168,21 +168,31 @@ export function PurchaseOrderPrintPage() {
               <th scope="col" className={cell}>
                 Unit
               </th>
-              {ratesVisible && <th scope="col" className={`${cell} text-right`}>
-                Rate
-              </th>}
-              {ratesVisible && <th scope="col" className={`${cell} text-right`}>
-                Discount
-              </th>}
-              {ratesVisible && <th scope="col" className={`${cell} text-right`}>
-                Taxable
-              </th>}
-              {ratesVisible && <th scope="col" className={`${cell} text-right`}>
-                GST
-              </th>}
-              {ratesVisible && <th scope="col" className={`${cell} text-right`}>
-                Total
-              </th>}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Rate
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Discount
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Taxable
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  GST
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Total
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -193,32 +203,42 @@ export function PurchaseOrderPrintPage() {
                 <td className={`${cell} tabular text-right`}>{quantityShown(l.quantity)}</td>
                 <td className={cell}>{l.unit}</td>
                 {ratesVisible && <td className={`${cell} tabular text-right`}>{rupees(l.rate)}</td>}
-                {ratesVisible && <td className={`${cell} tabular text-right`}>{l.discountBp === null ? '' : formatRateBp(l.discountBp)}</td>}
-                {ratesVisible && <td className={`${cell} tabular text-right`}>{rupees(l.taxable)}</td>}
-                {ratesVisible && <>
-                <td className={`${cell} tabular text-right`}>
-                  {l.gstRateBp === null ? '' : formatRateBp(l.gstRateBp)}
-                </td>
-                <td className={`${cell} tabular text-right`}>{rupees(l.total)}</td>
-                </>}
+                {ratesVisible && (
+                  <td className={`${cell} tabular text-right`}>
+                    {l.discountBp === null ? '' : formatRateBp(l.discountBp)}
+                  </td>
+                )}
+                {ratesVisible && (
+                  <td className={`${cell} tabular text-right`}>{rupees(l.taxable)}</td>
+                )}
+                {ratesVisible && (
+                  <>
+                    <td className={`${cell} tabular text-right`}>
+                      {l.gstRateBp === null ? '' : formatRateBp(l.gstRateBp)}
+                    </td>
+                    <td className={`${cell} tabular text-right`}>{rupees(l.total)}</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      {ratesVisible && <dl className="ml-auto max-w-xs space-y-1 text-sm">
-        <Row label="Taxable amount" value={po.taxable} />
-        {within ? (
-          <>
-            <Row label="CGST" value={po.cgst} />
-            <Row label="SGST" value={po.sgst} />
-          </>
-        ) : (
-          <Row label="IGST" value={po.igst} />
-        )}
-        <Row label="Total" value={po.total} strong />
-      </dl>}
+      {ratesVisible && (
+        <dl className="ml-auto max-w-xs space-y-1 text-sm">
+          <Row label="Taxable amount" value={po.taxable} />
+          {within ? (
+            <>
+              <Row label="CGST" value={po.cgst} />
+              <Row label="SGST" value={po.sgst} />
+            </>
+          ) : (
+            <Row label="IGST" value={po.igst} />
+          )}
+          <Row label="Total" value={po.total} strong />
+        </dl>
+      )}
 
       <section className="space-y-3 text-sm">
         <p>

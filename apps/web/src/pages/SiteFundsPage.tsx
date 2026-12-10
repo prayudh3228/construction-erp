@@ -12,7 +12,7 @@ import { usePageTitle } from '@/app/page-title';
 import { PageHeader } from '@/components/page-header';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Input, NativeSelect } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { useProjects } from '@/data/projects';
 import { useSiteFundMutation, useSiteFunds } from '@/data/site-funds';
 

@@ -100,13 +100,23 @@ export function PurchaseOrdersPage() {
       {
         id: 'total',
         header: 'Total',
-        accessorFn: (p) => p.total === null ? undefined : BigInt(p.total),
+        accessorFn: (p) => (p.total === null ? undefined : BigInt(p.total)),
         sortUndefined: 'last',
-        sortingFn: (a, b) => a.original.total === null || b.original.total === null
-          ? a.original.total === b.original.total ? 0 : a.original.total === null ? 1 : -1
-          : compareBig(BigInt(a.original.total), BigInt(b.original.total)),
+        sortingFn: (a, b) =>
+          a.original.total === null || b.original.total === null
+            ? a.original.total === b.original.total
+              ? 0
+              : a.original.total === null
+                ? 1
+                : -1
+            : compareBig(BigInt(a.original.total), BigInt(b.original.total)),
         meta: { align: 'right', searchText: () => '' },
-        cell: ({ row }) => row.original.total === null ? <span className="text-muted-foreground">—</span> : <Money value={paise(BigInt(row.original.total))} />,
+        cell: ({ row }) =>
+          row.original.total === null ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            <Money value={paise(BigInt(row.original.total))} />
+          ),
       },
       {
         id: 'expectedDelivery',

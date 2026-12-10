@@ -52,7 +52,9 @@ export function PoLineDialog({
   const [unit, setUnit] = useState(line?.unit ?? '');
   const [quantity, setQuantity] = useState(line ? quantityShown(line.quantity) : '');
   const [rate, setRate] = useState(line?.rate ? toRupeeString(fromPaiseString(line.rate)) : '');
-  const [discount, setDiscount] = useState(line?.discountBp !== null && line !== undefined ? bpToPercent(line.discountBp) : '');
+  const [discount, setDiscount] = useState(
+    line?.discountBp !== null && line !== undefined ? bpToPercent(line.discountBp) : '',
+  );
   const [gst, setGst] = useState(line?.gstRateBp === null || !line ? '' : String(line.gstRateBp));
   const [remarks, setRemarks] = useState(line?.remarks ?? '');
   const [submitted, setSubmitted] = useState(false);

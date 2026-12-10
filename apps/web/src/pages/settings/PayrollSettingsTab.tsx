@@ -19,6 +19,7 @@ export function PayrollSettingsTab({ canEdit }: { canEdit: boolean }) {
   const add = useAddPolicy();
   const [v, setV] = useState(blank);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- apply the demo form default when a policy exists
     if (q.data?.length && !v.note) setV({ ...blank, note: '' });
   }, [q.data, v.note]);
   const field = (key: keyof typeof blank, label: string, type = 'text') => (

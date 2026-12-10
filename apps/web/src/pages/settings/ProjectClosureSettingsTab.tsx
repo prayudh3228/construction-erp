@@ -11,6 +11,7 @@ export function ProjectClosureSettingsTab({ canEdit }: { canEdit: boolean }) {
   const save = useSaveAdminClosureTemplate();
   const [checklist, setChecklist] = useState<ClosureTemplate['checklist']>([]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate the editable template from the company setting
     if (q.data) setChecklist(q.data.checklist);
   }, [q.data]);
   if (q.isPending) return <LoadingState label="Loading closeout settings…" />;
