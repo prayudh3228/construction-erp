@@ -249,6 +249,31 @@ describe('awardProblems', () => {
     ).toEqual([]);
   });
 
+  it('refuses a choice that is not the lowest to anyone but the Director (Q13)', () => {
+    const choices = [
+      { key: 'L1', quotationId: 'B', reason: 'Earlier delivery' },
+      { key: 'L2', quotationId: 'A' },
+    ];
+    expect(awardProblems(cmp, choices, positions, { ...ok, mayAwardAboveLowest: false })).toEqual([
+      'Line 1: only the Director can award a vendor that is not the lowest; ask the Director to award this RFQ.',
+    ]);
+    expect(awardProblems(cmp, choices, positions, { ...ok, mayAwardAboveLowest: true })).toEqual(
+      [],
+    );
+    // The lowest needs nothing extra.
+    expect(
+      awardProblems(
+        cmp,
+        [
+          { key: 'L1', quotationId: 'A' },
+          { key: 'L2', quotationId: 'A' },
+        ],
+        positions,
+        { ...ok, mayAwardAboveLowest: false },
+      ),
+    ).toEqual([]);
+  });
+
   it('needs a reason for a choice that is not the lowest landed cost', () => {
     expect(
       awardProblems(

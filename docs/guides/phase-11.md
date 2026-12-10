@@ -7,7 +7,7 @@ An **RFQ** (request for quotation) asks vendors to quote for material that an ap
 | Role          | RFQs                                                                                                       |
 | ------------- | ---------------------------------------------------------------------------------------------------------- |
 | Purchase      | See, start, edit and send RFQs, invite vendors, enter quotes, award, revoke, cancel, delete drafts, export |
-| Director      | See, award, revoke an award, export                                                                        |
+| Director      | See, award (including to a vendor that is not the lowest), revoke an award, export                         |
 | Everyone else | No access                                                                                                  |
 
 People see RFQs only for the projects assigned to them. An Admin can change these rights on the Roles screen.
@@ -51,7 +51,7 @@ The cheapest valid quote on each line is marked **Lowest**. A quote whose valid-
 
 Choose **Award**. For each line pick the vendor (the lowest is chosen for you) or **Do not award this line**.
 
-- Choosing a vendor that is **not the lowest** needs a reason for that line, for example faster delivery or better payment terms.
+- Only the **Director** can award a line to a vendor that is **not the lowest**, and gives a reason for that line, for example faster delivery or better payment terms. Purchase sees those vendors marked "Director only" and asks the Director to award the RFQ.
 - If fewer valid quotes came in than the company asks for (3 by default, set in **Admin > Settings > Purchase**), write an **award note** saying why that is enough.
 
 After the award the quotes are locked and the **Award** section shows who got each line, at what landed cost, and the reasons. Lines that were not awarded are free to go on a new RFQ.
@@ -63,5 +63,4 @@ An indent cannot be cancelled while its lines are on an RFQ that is a draft, out
 ## Not in this phase
 
 - E-mailing or printing RFQs to vendors, and vendors entering their own quotes.
-- Approval limits or a second approver for awards (asked in Q13).
 - Purchase orders from awards (Phase 12).

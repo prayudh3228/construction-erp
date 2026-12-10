@@ -341,7 +341,7 @@ export const DEMO_RFQS: DemoRfq[] = [
     ],
     award: {
       on: '2026-12-09',
-      by: 'demo.purchase',
+      by: 'demo.director',
       lines: [
         {
           indentLine: 1,

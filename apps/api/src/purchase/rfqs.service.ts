@@ -600,6 +600,7 @@ export class RfqsService {
         addVendors: (draft || sent) && hasGrant(grants, 'rfqs', 'create'),
         enterQuotes: sent && hasGrant(grants, 'rfqs', 'edit'),
         award: sent && quotes.length > 0 && hasGrant(grants, 'rfqs', 'approve'),
+        awardAboveLowest: hasGrant(grants, 'rfq_award_exceptions', 'approve'),
         revokeAward: row.status === 'AWARDED' && hasGrant(grants, 'rfqs', 'approve'),
         cancel: sent && hasGrant(grants, 'rfqs', 'edit'),
         export: hasGrant(grants, 'rfqs', 'export'),
@@ -1291,6 +1292,8 @@ export class RfqsService {
         minQuotes: basis.minQuotes,
         validQuotes: input.filter((q) => q.valid).length,
         note: req.note,
+        // Q13: a vendor that is not the lowest needs the Director.
+        mayAwardAboveLowest: hasGrant(auth.role.grants, 'rfq_award_exceptions', 'approve'),
       });
       // Vendors switched off or merged since they were invited cannot be awarded.
       const parties = await tx.party.findMany({

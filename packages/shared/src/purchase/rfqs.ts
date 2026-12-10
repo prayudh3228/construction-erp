@@ -331,7 +331,13 @@ export function awardProblems(
   comparison: Comparison,
   choices: readonly AwardChoice[],
   positions: ReadonlyMap<string, number>,
-  opts: { minQuotes: number; validQuotes: number; note?: string | undefined },
+  opts: {
+    minQuotes: number;
+    validQuotes: number;
+    note?: string | undefined;
+    /** Whether this person may award a line to a vendor that is not the lowest (the Director). */
+    mayAwardAboveLowest?: boolean;
+  },
 ): string[] {
   const problems: string[] = [];
   const byKey = new Map(comparison.lines.map((l) => [l.key, l]));
@@ -349,7 +355,11 @@ export function awardProblems(
     const entry = line.entries.find((e) => e.quotationId === c.quotationId);
     if (!entry) problems.push(`${name}: the chosen vendor did not quote this line.`);
     else if (!entry.valid) problems.push(`${name}: the chosen quote has expired.`);
-    else if (!entry.lowest && !(c.reason ?? '').trim()) {
+    else if (!entry.lowest && opts.mayAwardAboveLowest === false) {
+      problems.push(
+        `${name}: only the Director can award a vendor that is not the lowest; ask the Director to award this RFQ.`,
+      );
+    } else if (!entry.lowest && !(c.reason ?? '').trim()) {
       problems.push(`${name}: give the reason for not choosing the lowest landed cost.`);
     }
   }
@@ -686,6 +696,8 @@ export interface RfqDetail extends RfqSummary {
     addVendors: boolean;
     enterQuotes: boolean;
     award: boolean;
+    /** May award a line to a vendor that is not the lowest (the Director by default). */
+    awardAboveLowest: boolean;
     revokeAward: boolean;
     cancel: boolean;
     export: boolean;

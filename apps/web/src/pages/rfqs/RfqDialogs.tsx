@@ -605,6 +605,12 @@ export function AwardDialog({ rfq, onClose }: { rfq: RfqDetail; onClose: () => v
           </p>
         </div>
       )}
+      {!rfq.can.awardAboveLowest && (
+        <p className="text-sm text-muted-foreground">
+          You can award each line to its lowest quote. To award a line to another vendor, ask the
+          Director to award this RFQ.
+        </p>
+      )}
       {cmp.lines.map((l) => {
         const line = rfq.lines.find((x) => x.id === l.rfqLineId)!;
         const chosen = l.entries.find((e) => e.quotationId === choice[l.rfqLineId]);
@@ -620,10 +626,15 @@ export function AwardDialog({ rfq, onClose }: { rfq: RfqDetail; onClose: () => v
                 }}
               >
                 {l.entries.map((e) => (
-                  <option key={e.quotationId} value={e.quotationId} disabled={!e.valid}>
+                  <option
+                    key={e.quotationId}
+                    value={e.quotationId}
+                    disabled={!e.valid || (!e.lowest && !rfq.can.awardAboveLowest)}
+                  >
                     {e.vendorName}: ₹{toRupeeString(paiseOf(e.landed))} landed
                     {e.lowest ? ' (lowest)' : ''}
                     {!e.valid ? ' (expired)' : ''}
+                    {e.valid && !e.lowest && !rfq.can.awardAboveLowest ? ' (Director only)' : ''}
                   </option>
                 ))}
                 <option value={NOT_AWARDED}>Do not award this line</option>

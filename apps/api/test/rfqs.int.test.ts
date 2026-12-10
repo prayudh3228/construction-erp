@@ -713,8 +713,24 @@ describe('awarding', () => {
     const qa = d.quotations.find((q: { vendorName: string }) => q.vendorName === a.name).id;
     const qc = d.quotations.find((q: { vendorName: string }) => q.vendorName === c.name).id;
     const [l1, l2] = d.lines.map((l: { id: string }) => l.id);
+    // Q13: only the Director may award a vendor that is not the lowest.
+    expect(d.can.awardAboveLowest).toBe(false);
+    expect((await detail(t.director, rfq.id)).can.awardAboveLowest).toBe(true);
+    const byPurchase = await as(t.purchase)
+      .post(`/rfqs/${rfq.id}/award`, {
+        expectedUpdatedAt: d.updatedAt,
+        lines: [
+          { rfqLineId: l1, quotationId: qa, reason: 'Delivers in 3 days' },
+          { rfqLineId: l2, quotationId: null },
+        ],
+        note: 'Third dealer quoted late',
+      })
+      .expect(409);
+    expect(byPurchase.body.details).toEqual([
+      'Line 1: only the Director can award a vendor that is not the lowest; ask the Director to award this RFQ.',
+    ]);
     const award = (body: object) =>
-      as(t.purchase).post(`/rfqs/${rfq.id}/award`, { expectedUpdatedAt: d.updatedAt, ...body });
+      as(t.director).post(`/rfqs/${rfq.id}/award`, { expectedUpdatedAt: d.updatedAt, ...body });
 
     const refused = await award({
       lines: [

@@ -39,6 +39,7 @@ export const MODULE_KEYS = [
   // Purchase
   'indents',
   'rfqs',
+  'rfq_award_exceptions',
   'purchase_orders',
   // Stores and hire
   'stock',
@@ -188,6 +189,15 @@ export const MODULES: readonly ModuleInfo[] = [
     description: 'Requests for quotation, quotes and comparative statements.',
     department: 'purchase',
     actions: ALL,
+    phase: 11,
+  },
+  {
+    key: 'rfq_award_exceptions',
+    label: 'RFQ awards not to the lowest',
+    description:
+      'Award an RFQ line to a vendor whose landed cost is not the lowest (approve). Without it only the lowest can be awarded.',
+    department: 'purchase',
+    actions: ['view', 'approve'],
     phase: 11,
   },
   {
