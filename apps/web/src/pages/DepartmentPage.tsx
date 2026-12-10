@@ -401,7 +401,8 @@ interface DepartmentLink {
     | '/budgets'
     | '/schedules'
     | '/indents'
-    | '/rfqs';
+    | '/rfqs'
+    | '/purchase-orders';
   button: string;
 }
 
@@ -476,6 +477,14 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'Ask vendors to quote for approved indent lines, compare landed cost and award.',
         to: '/rfqs',
         button: 'Open RFQs',
+      },
+      {
+        show: session?.can('purchase_orders', 'view'),
+        id: 'purchase-orders-heading',
+        title: 'Purchase orders',
+        text: 'Orders to vendors: budget check, approval, sending and delivery follow-up.',
+        to: '/purchase-orders',
+        button: 'Open purchase orders',
       },
       partyMaster,
     ],

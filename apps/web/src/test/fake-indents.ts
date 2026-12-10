@@ -55,7 +55,7 @@ const EXTRA_CODES: [string, string][] = [
 ];
 
 /** The fake approved estimate of the active project, in rupees per cost code. */
-const BUDGET_RUPEES: Record<string, string> = {
+export const BUDGET_RUPEES: Record<string, string> = {
   '01.01': '50000',
   '02.01': '200000',
   '03.02': '1000000',
@@ -63,7 +63,7 @@ const BUDGET_RUPEES: Record<string, string> = {
   '03.04': '100000',
   '04.01': '800000',
 };
-const BASELINE_PROJECT = P_ACTIVE;
+export const BASELINE_PROJECT = P_ACTIVE;
 
 interface LineRow {
   id: string;
@@ -115,6 +115,8 @@ const financialYear = (iso: string): string => {
 export class FakeIndents implements IndentsClient {
   rows: Row[] = [];
   settings: PurchaseSettings = { ...DEFAULT_PURCHASE_SETTINGS };
+  /** Phase 12: how much of an indent line live purchase orders have ordered (set by the PO fake). */
+  orderedOf: (lineId: string) => string = () => '0.000';
   settingsChanged: { at: string; by: string } | null = null;
   exported = vi.fn(async (_filter?: IndentListFilter) => {});
   private seq = 0;
@@ -272,7 +274,8 @@ export class FakeIndents implements IndentsClient {
     return this.mine(row) ? can(access, 'indents', 'create') : can(access, 'indents', 'edit');
   }
 
-  private async codes(projectId: string) {
+  /** The cost codes of a project (the master's plus the codes the demo indents use). */
+  async codes(projectId: string) {
     const master = await fakeProjectMaster.listCostCodes(projectId);
     const rows = master.map((c) => ({
       id: c.id,
@@ -323,6 +326,7 @@ export class FakeIndents implements IndentsClient {
         costCode: c?.code ?? null,
         costCodeName: c?.name ?? null,
         remarks: l.remarks,
+        ordered: this.orderedOf(l.id),
       };
     });
   }

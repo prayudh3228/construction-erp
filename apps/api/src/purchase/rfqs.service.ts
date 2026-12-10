@@ -1429,6 +1429,29 @@ export class RfqsService {
           `Lines of this RFQ that were not awarded are now on ${names.join(', ')}. Take them off there, or cancel it, before revoking this award.`,
         );
       }
+      // Phase 12: an award a purchase order was raised from stays (the order would lose its source).
+      const ordered = await tx.purchaseOrderLine.findMany({
+        where: { rfqAward: { rfqId: id } },
+        select: { po: { select: { number: true, revision: true } } },
+      });
+      if (ordered.length) {
+        const names = [
+          ...new Set(
+            ordered.map((l) =>
+              l.po.number === null
+                ? 'a draft purchase order'
+                : l.po.revision > 0
+                  ? `${l.po.number} Rev ${l.po.revision}`
+                  : l.po.number,
+            ),
+          ),
+        ];
+        throw apiError(
+          HttpStatus.CONFLICT,
+          RFQ_ERROR_CODES.locked,
+          `Purchase orders were raised from this award (${names.join(', ')}), so it cannot be revoked. Remove those lines from a draft, or cancel the order and raise a new RFQ.`,
+        );
+      }
       const removed = await tx.rfqAward.deleteMany({ where: { rfqId: id } });
       await tx.rfq.update({
         where: { id },

@@ -60,7 +60,7 @@ export interface IndentsClient {
   remove(id: string): Promise<void>;
   exportCsv(filter?: IndentListFilter): Promise<void>;
   getSettings(): Promise<PurchaseSettingsView>;
-  /** Fields left out keep their current value. */
+  /** Only the fields given change (the API accepts a partial body). */
   saveSettings(input: Partial<PurchaseSettings>): Promise<PurchaseSettingsView>;
   /** The material list that indent lines are picked from (Q12). */
   listMaterials(): Promise<MaterialView[]>;

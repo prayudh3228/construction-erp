@@ -215,6 +215,7 @@ model Project {
   baselineProposals   ScheduleBaselineProposal[]
   indents             Indent[]
   rfqs                Rfq[]
+  purchaseOrders      PurchaseOrder[]
 
   @@index([clientPartyId])
   @@map("projects")
@@ -222,19 +223,20 @@ model Project {
 
 /// A tower, wing or phase inside a project (optional; A3).
 model ProjectBlock {
-  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  projectId     String         @map("project_id") @db.Uuid
-  project       Project        @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  code          String
-  name          String
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  code           String
+  name           String
   /// tower, wing, phase or other.
-  kind          String
-  sortOrder     Int            @default(0) @map("sort_order")
-  active        Boolean        @default(true)
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
-  scheduleTasks ScheduleTask[]
-  indents       Indent[]
+  kind           String
+  sortOrder      Int             @default(0) @map("sort_order")
+  active         Boolean         @default(true)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  scheduleTasks  ScheduleTask[]
+  indents        Indent[]
+  purchaseOrders PurchaseOrder[]
 
   @@unique([projectId, code])
   @@map("project_blocks")
@@ -243,22 +245,23 @@ model ProjectBlock {
 /// Cost codes: company standard (project_id null) plus each project's own (A4). Dotted codes up to
 /// four levels; a code sits under its heading (parent). Code and parent never change.
 model CostCode {
-  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  projectId     String?        @map("project_id") @db.Uuid
-  project       Project?       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId     String?             @map("project_id") @db.Uuid
+  project       Project?            @relation(fields: [projectId], references: [id], onDelete: Restrict)
   code          String
   name          String
   description   String?
   unit          String?
-  active        Boolean        @default(true)
-  parentId      String?        @map("parent_id") @db.Uuid
-  parent        CostCode?      @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children      CostCode[]     @relation("costCodeTree")
+  active        Boolean             @default(true)
+  parentId      String?             @map("parent_id") @db.Uuid
+  parent        CostCode?           @relation("costCodeTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children      CostCode[]          @relation("costCodeTree")
   boqItems      BoqItem[]
   estimateLines EstimateLine[]
   indentLines   IndentLine[]
-  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  poLines       PurchaseOrderLine[]
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([projectId, code])
   @@index([parentId])
@@ -533,6 +536,7 @@ model Party {
   clientProjects   Project[]
   clientIntakes    ProjectIntake[]
   rfqVendors       RfqVendor[]
+  purchaseOrders   PurchaseOrder[]
 
   @@index([groupId])
   @@index([pan])
@@ -1048,20 +1052,21 @@ model Indent {
 }
 
 model IndentLine {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  indentId    String    @map("indent_id") @db.Uuid
-  indent      Indent    @relation(fields: [indentId], references: [id], onDelete: Cascade)
+  id          String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  indentId    String              @map("indent_id") @db.Uuid
+  indent      Indent              @relation(fields: [indentId], references: [id], onDelete: Cascade)
   position    Int
   description String
   unit        String
-  quantity    Decimal   @db.Decimal(15, 3)
+  quantity    Decimal             @db.Decimal(15, 3)
   /// Paise, estimated; null while a draft line has no rate yet.
-  ratePaise   BigInt?   @map("rate_paise")
-  amountPaise BigInt?   @map("amount_paise")
-  costCodeId  String?   @map("cost_code_id") @db.Uuid
-  costCode    CostCode? @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
+  ratePaise   BigInt?             @map("rate_paise")
+  amountPaise BigInt?             @map("amount_paise")
+  costCodeId  String?             @map("cost_code_id") @db.Uuid
+  costCode    CostCode?           @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
   remarks     String?
   rfqLines    RfqLine[]
+  poLines     PurchaseOrderLine[]
 
   @@unique([indentId, position])
   @@index([costCodeId])
@@ -1094,6 +1099,12 @@ model PurchaseSettings {
   rfqGstInLandedCost String   @default("by_project_type") @map("rfq_gst_in_landed_cost")
   /// Phase 11: valid quotes expected before an award; fewer needs a reason.
   rfqMinQuotes       Int      @default(3) @map("rfq_min_quotes")
+  /// Phase 12: what happens to a purchase order over budget.
+  poOverBudget       String   @default("top_approver") @map("po_over_budget")
+  /// Phase 12: days before the expected delivery date that an order shows as due soon.
+  poDueSoonDays      Int      @default(3) @map("po_due_soon_days")
+  /// Phase 12: standard terms copied onto each new purchase order.
+  poTerms            String   @default("") @map("po_terms")
   updatedById        String?  @map("updated_by_id") @db.Uuid
   updatedByName      String?  @map("updated_by_name")
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -1252,30 +1263,201 @@ model QuotationLine {
 /// The award of one RFQ line: the chosen quote and the comparison as it stood (paise). The
 /// purchase order phase orders from these rows.
 model RfqAward {
-  id                String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  rfqId             String        @map("rfq_id") @db.Uuid
-  rfq               Rfq           @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  rfqLineId         String        @unique @map("rfq_line_id") @db.Uuid
-  rfqLine           RfqLine       @relation(fields: [rfqLineId], references: [id], onDelete: Restrict)
-  quotationId       String        @map("quotation_id") @db.Uuid
-  quotation         Quotation     @relation(fields: [quotationId], references: [id], onDelete: Restrict)
-  quotationLineId   String        @map("quotation_line_id") @db.Uuid
-  quotationLine     QuotationLine @relation(fields: [quotationLineId], references: [id], onDelete: Restrict)
-  quantity          Decimal       @db.Decimal(15, 3)
-  ratePaise         BigInt        @map("rate_paise")
-  discountBp        Int           @map("discount_bp")
-  gstRateBp         Int           @map("gst_rate_bp")
-  netPaise          BigInt        @map("net_paise")
-  chargesSharePaise BigInt        @map("charges_share_paise")
-  gstPaise          BigInt        @map("gst_paise")
-  landedPaise       BigInt        @map("landed_paise")
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  rfqId             String              @map("rfq_id") @db.Uuid
+  rfq               Rfq                 @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  rfqLineId         String              @unique @map("rfq_line_id") @db.Uuid
+  rfqLine           RfqLine             @relation(fields: [rfqLineId], references: [id], onDelete: Restrict)
+  quotationId       String              @map("quotation_id") @db.Uuid
+  quotation         Quotation           @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  quotationLineId   String              @map("quotation_line_id") @db.Uuid
+  quotationLine     QuotationLine       @relation(fields: [quotationLineId], references: [id], onDelete: Restrict)
+  quantity          Decimal             @db.Decimal(15, 3)
+  ratePaise         BigInt              @map("rate_paise")
+  discountBp        Int                 @map("discount_bp")
+  gstRateBp         Int                 @map("gst_rate_bp")
+  netPaise          BigInt              @map("net_paise")
+  chargesSharePaise BigInt              @map("charges_share_paise")
+  gstPaise          BigInt              @map("gst_paise")
+  landedPaise       BigInt              @map("landed_paise")
   /// The choice was the lowest landed cost among valid quotes on the award day.
   lowest            Boolean
   reason            String?
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  poLines           PurchaseOrderLine[]
 
   @@index([rfqId])
   @@index([quotationId])
   @@index([quotationLineId])
   @@map("rfq_awards")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  ISSUED
+  CLOSED
+  REJECTED
+  CANCELLED
+
+  @@map("purchase_order_status")
+}
+
+/// A purchase order to one vendor for one project (Phase 12). Numbered at first submission;
+/// an approved or sent order can be revised (back to draft as the next revision, same number).
+model PurchaseOrder {
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String                  @map("project_id") @db.Uuid
+  project          Project                 @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  blockId          String?                 @map("block_id") @db.Uuid
+  block            ProjectBlock?           @relation(fields: [blockId], references: [id], onDelete: Restrict)
+  /// A creditor from the party master; may be empty while a draft.
+  vendorId         String?                 @map("vendor_id") @db.Uuid
+  vendor           Party?                  @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  /// PO/{FY}/{SEQ}: given at first submission and kept through revisions.
+  number           String?                 @unique
+  revision         Int                     @default(0)
+  status           PurchaseOrderStatus     @default(DRAFT)
+  expectedDelivery DateTime                @map("expected_delivery") @db.Date
+  deliveryAddress  String?                 @map("delivery_address")
+  contactName      String?                 @map("contact_name")
+  contactPhone     String?                 @map("contact_phone")
+  paymentTerms     String?                 @map("payment_terms")
+  terms            String?
+  notes            String?
+  /// intra (CGST + SGST) or inter (IGST), worked out with every change from vendor and project.
+  supplyType       String                  @default("intra") @map("supply_type")
+  /// GST state code of the place of supply (the project's state, else the company's).
+  placeOfSupply    String?                 @map("place_of_supply")
+  /// Paise: sums of the rounded line figures, kept up to date with every change.
+  taxablePaise     BigInt                  @default(0) @map("taxable_paise")
+  cgstPaise        BigInt                  @default(0) @map("cgst_paise")
+  sgstPaise        BigInt                  @default(0) @map("sgst_paise")
+  igstPaise        BigInt                  @default(0) @map("igst_paise")
+  taxPaise         BigInt                  @default(0) @map("tax_paise")
+  totalPaise       BigInt                  @default(0) @map("total_paise")
+  /// Set at submission: the date the approval limits and GST list are read for.
+  poDate           DateTime?               @map("po_date") @db.Date
+  round            Int                     @default(0)
+  approvalPolicyId String?                 @map("approval_policy_id") @db.Uuid
+  routeAmountPaise BigInt?                 @map("route_amount_paise")
+  overBudget       Boolean?                @map("over_budget")
+  overBudgetReason String?                 @map("over_budget_reason")
+  budgetCheck      Json?                   @map("budget_check")
+  createdById      String?                 @map("created_by_id") @db.Uuid
+  createdByName    String?                 @map("created_by_name")
+  submittedById    String?                 @map("submitted_by_id") @db.Uuid
+  submittedByName  String?                 @map("submitted_by_name")
+  submittedAt      DateTime?               @map("submitted_at") @db.Timestamptz(3)
+  approvedAt       DateTime?               @map("approved_at") @db.Timestamptz(3)
+  issuedOn         DateTime?               @map("issued_on") @db.Date
+  issuedMethod     String?                 @map("issued_method")
+  issuedNote       String?                 @map("issued_note")
+  issuedByName     String?                 @map("issued_by_name")
+  acknowledgedOn   DateTime?               @map("acknowledged_on") @db.Date
+  acknowledgedNote String?                 @map("acknowledged_note")
+  closedById       String?                 @map("closed_by_id") @db.Uuid
+  closedByName     String?                 @map("closed_by_name")
+  closedAt         DateTime?               @map("closed_at") @db.Timestamptz(3)
+  /// The reason given for the last return, rejection, cancellation, closing or revision.
+  reason           String?
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime                @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lines            PurchaseOrderLine[]
+  approvals        PurchaseOrderApproval[]
+  revisions        PurchaseOrderRevision[]
+
+  @@index([projectId, status])
+  @@index([vendorId])
+  @@index([blockId])
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderLine {
+  id           String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  poId         String        @map("po_id") @db.Uuid
+  po           PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  position     Int
+  description  String
+  unit         String
+  quantity     Decimal       @db.Decimal(15, 3)
+  /// Paise per unit before discount and GST; null while a draft line has no rate yet.
+  ratePaise    BigInt?       @map("rate_paise")
+  discountBp   Int           @default(0) @map("discount_bp")
+  gstRateBp    Int?          @map("gst_rate_bp")
+  /// Paise, worked out from the above (null while the rate is missing).
+  taxablePaise BigInt?       @map("taxable_paise")
+  cgstPaise    BigInt?       @map("cgst_paise")
+  sgstPaise    BigInt?       @map("sgst_paise")
+  igstPaise    BigInt?       @map("igst_paise")
+  taxPaise     BigInt?       @map("tax_paise")
+  totalPaise   BigInt?       @map("total_paise")
+  costCodeId   String?       @map("cost_code_id") @db.Uuid
+  costCode     CostCode?     @relation(fields: [costCodeId], references: [id], onDelete: Restrict)
+  /// The approved indent line this orders against, if any.
+  indentLineId String?       @map("indent_line_id") @db.Uuid
+  indentLine   IndentLine?   @relation(fields: [indentLineId], references: [id], onDelete: Restrict)
+  /// The RFQ award (Phase 11) this line was ordered from, if any.
+  rfqAwardId   String?       @map("rfq_award_id") @db.Uuid
+  rfqAward     RfqAward?     @relation(fields: [rfqAwardId], references: [id], onDelete: Restrict)
+  remarks      String?
+
+  @@unique([poId, position])
+  @@index([costCodeId])
+  @@index([indentLineId])
+  @@index([rfqAwardId])
+  @@map("purchase_order_lines")
+}
+
+model PurchaseOrderApproval {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  poId      String        @map("po_id") @db.Uuid
+  po        PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  round     Int
+  step      Int
+  userId    String        @map("user_id") @db.Uuid
+  userName  String        @map("user_name")
+  roleKey   String        @map("role_key")
+  roleName  String        @map("role_name")
+  note      String?
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([poId, round, step])
+  @@unique([poId, round, userId])
+  @@map("purchase_order_approvals")
+}
+
+/// The approved order as it stood before each revision (append-only).
+model PurchaseOrderRevision {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  poId          String        @map("po_id") @db.Uuid
+  po            PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  /// The revision that was replaced (0 for the original).
+  revision      Int
+  totalPaise    BigInt        @map("total_paise")
+  /// Header and lines as approved (paise as strings).
+  snapshot      Json
+  reason        String
+  createdById   String?       @map("created_by_id") @db.Uuid
+  createdByName String?       @map("created_by_name")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([poId, revision])
+  @@map("purchase_order_revisions")
+}
+
+/// The GST rates a purchase order line may carry, as dated versions (Phase 12). Demo default
+/// list; verify with the company's CA before go-live.
+model GstRateVersion {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  effectiveFrom DateTime @unique @map("effective_from") @db.Date
+  /// Basis points: 1800 = 18%.
+  ratesBp       Int[]    @map("rates_bp")
+  note          String?
+  createdById   String?  @map("created_by_id") @db.Uuid
+  createdByName String?  @map("created_by_name")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("gst_rate_versions")
 }
