@@ -393,7 +393,7 @@ export function RfqDetailPage() {
                     <span className="block font-medium">{v.name}</span>
                     <span className="text-muted-foreground">
                       {q
-                        ? `Quote ${q.vendorRef ?? ''} of ${formatDate(q.quoteDate)}, ${q.valid ? `valid until ${formatDate(q.validUntil)}` : 'expired'}`
+                        ? `Quote ${q.vendorRef ? `${q.vendorRef} ` : ''}of ${formatDate(q.quoteDate)}, ${q.valid ? `valid until ${formatDate(q.validUntil)}` : 'expired'}`
                         : 'No quote yet'}
                     </span>
                   </div>
