@@ -38,7 +38,7 @@ import {
   useRemoveIndentLine,
   useWithdrawIndent,
 } from '@/data/indents';
-import { showInstant } from './documents/common';
+import { quantityShown, showInstant } from './documents/common';
 import {
   ApproveIndentDialog,
   EditIndentDialog,
@@ -281,6 +281,9 @@ export function IndentDetailPage() {
         <IndentLinesTable
           lines={i.lines}
           total={paiseOf(i.total)}
+          showOrdered={
+            i.status === 'approved' || i.lines.some((l) => quantityShown(l.ordered) !== '0')
+          }
           {...(editable
             ? {
                 onEdit: (line: IndentLineView) => setDialog({ kind: 'line', line }),

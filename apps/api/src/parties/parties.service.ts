@@ -607,6 +607,42 @@ export class PartiesService {
           );
         }
       }
+      // Purchase orders (Phase 12) move too, whatever their stage: the database allows a merge
+      // to change only the vendor of a submitted or closed order (erp.party_merge).
+      const orders = await tx.purchaseOrder.findMany({
+        where: { vendorId: id },
+        select: { id: true, number: true, revision: true, projectId: true },
+      });
+      if (orders.length) {
+        await tx.$queryRaw`SELECT set_config('erp.party_merge', 'on', true)`;
+        await tx.purchaseOrder.updateMany({
+          where: { vendorId: id },
+          data: { vendorId: req.intoId },
+        });
+        await tx.$queryRaw`SELECT set_config('erp.party_merge', 'off', true)`;
+      }
+      for (const o of orders) {
+        const label =
+          o.number === null
+            ? 'a draft purchase order'
+            : o.revision > 0
+              ? `${o.number} Rev ${o.revision}`
+              : o.number;
+        await this.audit.record(
+          {
+            event: 'po.updated',
+            area: 'purchase_orders',
+            summary: `Changed ${label}: vendor ${source.tallyName} merged into ${target.tallyName}`,
+            entityType: 'purchase_order',
+            entityId: o.id,
+            entityLabel: label,
+            projectId: o.projectId,
+            changes: [{ field: 'vendorName', from: source.tallyName, to: target.tallyName }],
+            details: { partyMerge: true },
+          },
+          tx,
+        );
+      }
       // The duplicate's bank accounts are switched off, so nobody pays to them by mistake; they
       // stay on record for history (A92).
       const banks = await tx.partyBankAccount.updateMany({

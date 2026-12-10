@@ -49,7 +49,8 @@ test.describe.serial('company settings and audit log against the real API', () =
     await expect(visitor.getByText(name).first()).toBeVisible(SLOW);
 
     await admin.getByRole('tab', { name: 'Numbering' }).click();
-    await expect(admin.getByText(/PO\/\d{4}-\d{2}\/0001/).first()).toBeVisible(SLOW);
+    // Demo POs (seed 0016) have used the first numbers, so any next PO number will do.
+    await expect(admin.getByText(/PO\/\d{4}-\d{2}\/\d{4}/).first()).toBeVisible(SLOW);
     if (shotDir)
       await admin.screenshot({ path: `${shotDir}/phase-04-numbering.png`, fullPage: true });
 
