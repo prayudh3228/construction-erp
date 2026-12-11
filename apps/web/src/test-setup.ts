@@ -75,3 +75,10 @@ afterEach(() => {
   window.sessionStorage.clear();
   setProjectsSource(demoProjectsSource);
 });
+
+// pdfjs-dist (Phase 18) pulls in @napi-rs/canvas, which jsdom then uses for <canvas>. axe-core's
+// icon-ligature check draws text on a canvas when one works, and without real fonts it misreads
+// ordinary labels (label-content-name-mismatch). Keep the canvas-less behaviour these tests were
+// written against; no unit test draws on a canvas.
+HTMLCanvasElement.prototype.getContext = (() =>
+  null) as typeof HTMLCanvasElement.prototype.getContext;

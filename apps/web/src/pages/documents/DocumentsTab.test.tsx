@@ -252,14 +252,13 @@ describe('Project page: Documents tab', () => {
     );
   });
 
-  it('gives the site role a read-only view', async () => {
+  it('lets the site role look and upload (Phase 29, A170), not change or delete', async () => {
     await seedFile('Drawings');
     const { user } = await open(roleAccess('site'));
     await user.click(folderButton('Drawings'));
     expect(await screen.findByRole('button', { name: 'Download site-plan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload file' })).toBeInTheDocument();
     for (const name of [
-      'Upload file',
-      'New folder',
       'Delete site-plan',
       'New version of site-plan',
       'Rename or move site-plan',

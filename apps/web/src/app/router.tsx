@@ -571,7 +571,7 @@ const tallyRoute = createRoute({
 });
 const hrRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: 'hr',
+  path: 'employees',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading HR records…" />}>
       <HrPage />
@@ -616,7 +616,7 @@ const siteRoute = createRoute({
 });
 const salesRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: 'sales',
+  path: 'sales-crm',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading sales…" />}>
       <SalesPage />
@@ -625,7 +625,7 @@ const salesRoute = createRoute({
 });
 const qualityRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: 'quality',
+  path: 'quality-register',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading quality register…" />}>
       <CompliancePage area="quality" />
@@ -634,7 +634,7 @@ const qualityRoute = createRoute({
 });
 const safetyRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: 'safety',
+  path: 'safety-register',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading safety register…" />}>
       <CompliancePage area="safety" />
@@ -643,7 +643,7 @@ const safetyRoute = createRoute({
 });
 const legalRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: 'legal',
+  path: 'legal-register',
   component: () => (
     <Suspense fallback={<LoadingState label="Loading legal register…" />}>
       <CompliancePage area="legal" />

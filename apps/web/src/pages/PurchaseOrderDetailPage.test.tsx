@@ -13,15 +13,21 @@ type User = ReturnType<typeof renderApp>['user'];
 const row = (vendor: string) =>
   fakePurchaseOrders.rows.find((r) => fakePurchaseOrders['vendorOf'](r)?.tallyName === vendor)!;
 
-async function openPo(vendor: string, access: Access = roleAccess('purchase')) {
+async function openPo(
+  vendor: string,
+  access: Access = roleAccess('purchase'),
+  extra: { id?: string } = {},
+) {
   showMasterProjects();
-  signIn(access, 'Test User');
+  signIn(access, 'Test User', extra);
   const app = renderApp(`/purchase-orders/${row(vendor).id}`);
   await screen.findByRole('heading', { level: 1 });
   await screen.findByRole('region', { name: 'Purchase order lines' });
   return app;
 }
 
+/** The demo buyer who raised the demo orders. */
+const MAKER = { id: 'user-demo.purchase' };
 const button = (name: string | RegExp) => screen.queryByRole('button', { name });
 const lines = () => within(screen.getByRole('region', { name: 'Purchase order lines' }));
 /** Text that the page may show in more than one place (a banner and the history, say). */
@@ -225,7 +231,8 @@ describe('Purchase order page: Purchase works on a draft', () => {
   });
 
   it('withdraws a waiting order, then deletes a draft that was never numbered', async () => {
-    const { user } = await openPo('Demo Steel Mart');
+    // The buyer who raised it (Q14: the maker never approves their own order).
+    const { user } = await openPo('Demo Steel Mart', roleAccess('purchase'), MAKER);
     expect(button('Approve')).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Withdraw' }));
     const confirm = await screen.findByRole('dialog', { name: 'Withdraw this purchase order?' });
@@ -248,9 +255,9 @@ describe('Purchase order page: Purchase works on a draft', () => {
 });
 
 describe('Purchase order page: approval', () => {
-  it('lets the Director approve an order waiting for approval', async () => {
-    const { user } = await openPo('Demo Steel Mart', roleAccess('director'));
-    expect(screen.getByText('Next approval: Director.')).toBeVisible();
+  it('lets another Purchase user approve an order waiting for approval (Q14)', async () => {
+    const { user } = await openPo('Demo Steel Mart', roleAccess('purchase'));
+    expect(screen.getByText('Next approval: Purchase.')).toBeVisible();
     // The vendor is in another state: IGST, not CGST and SGST.
     expect(screen.getByText('IGST')).toBeVisible();
     expect(screen.queryByText('CGST')).not.toBeInTheDocument();
@@ -271,7 +278,7 @@ describe('Purchase order page: approval', () => {
   });
 
   it('returns an order to draft with a reason, and rejects it with a reason', async () => {
-    const { user } = await openPo('Demo Steel Mart', roleAccess('director'));
+    const { user } = await openPo('Demo Steel Mart', roleAccess('purchase'));
     await user.click(await screen.findByRole('button', { name: 'Return to draft' }));
     const ret = await screen.findByRole('dialog', { name: 'Return to draft?' });
     await user.click(within(ret).getByRole('button', { name: 'Return to draft' }));
@@ -283,7 +290,7 @@ describe('Purchase order page: approval', () => {
   });
 
   it('rejects an order for good', async () => {
-    const { user } = await openPo('Demo Steel Mart', roleAccess('director'));
+    const { user } = await openPo('Demo Steel Mart', roleAccess('purchase'));
     await user.click(await screen.findByRole('button', { name: 'Reject' }));
     const dialog = await screen.findByRole('dialog', { name: 'Reject this purchase order?' });
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Not needed any more');
@@ -292,8 +299,8 @@ describe('Purchase order page: approval', () => {
     await seen(/Not needed any more/);
   });
 
-  it('does not show approval buttons to Purchase, who may only withdraw', async () => {
-    await openPo('Demo Steel Mart');
+  it('does not show approval buttons to the Purchase user who raised it, who may only withdraw', async () => {
+    await openPo('Demo Steel Mart', roleAccess('purchase'), MAKER);
     expect(button('Approve')).toBeNull();
     expect(button('Reject')).toBeNull();
     expect(button('Return to draft')).toBeNull();

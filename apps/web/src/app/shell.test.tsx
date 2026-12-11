@@ -489,7 +489,7 @@ describe('project loading states', () => {
 describe('pages and account menu', () => {
   it('an unknown department shows "page not found" inside the shell', async () => {
     signIn();
-    renderApp('/payroll');
+    renderApp('/no-such-department');
     expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
     expect(sidebar()).toBeInTheDocument();
   });

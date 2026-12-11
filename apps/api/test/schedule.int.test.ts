@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
 import { hashPassword } from '../src/auth/password-hasher';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { FakeClock, createTestApp } from './app';
+import { FakeClock, approveCloseout, createTestApp, deleteCloseouts } from './app';
 
 /**
  * Phase 9: schedule tasks and milestones, planned and forecast dates, progress with delay
@@ -75,6 +75,7 @@ async function cleanup() {
     await tx.scheduleBaseline.deleteMany({ where: { projectId: { in: ids } } });
     await tx.projectBlock.deleteMany({ where: { projectId: { in: ids } } });
     await tx.documentFolder.deleteMany({ where: { projectId: { in: ids } } });
+    await deleteCloseouts(tx, ids);
     await tx.project.deleteMany({ where: { id: { in: ids } } });
   });
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
@@ -876,6 +877,7 @@ describe('access, completed projects, summary, export and settings', () => {
     await as(site).get(`/schedule/export?projectId=${p.id}`).expect(403);
 
     // Completed: frozen, and no alerts.
+    await approveCloseout(prisma, p.id);
     await prisma.project.update({ where: { id: p.id }, data: { status: 'COMPLETED' } });
     const frozen = await as(planning).patch(`/schedule/tasks/${t.id}`, {
       name: 'Y',

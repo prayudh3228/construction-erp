@@ -5,7 +5,7 @@ import { AuthService } from '../src/auth/auth.service';
 import { hashPassword } from '../src/auth/password-hasher';
 import { Prisma } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { FakeClock, createTestApp } from './app';
+import { FakeClock, approveCloseout, createTestApp, deleteCloseouts } from './app';
 
 /**
  * Phase 8: estimate versions (blank, from the approved BOQ, copies), editing a draft, submitting,
@@ -78,6 +78,7 @@ async function cleanup() {
     await tx.boq.deleteMany({ where: { projectId: { in: ids } } });
     await tx.documentFolder.deleteMany({ where: { projectId: { in: ids } } });
     await tx.costCode.deleteMany({ where: { projectId: { in: ids } } });
+    await deleteCloseouts(tx, ids);
     await tx.project.deleteMany({ where: { id: { in: ids } } });
   });
   await prisma.approvalPolicyVersion.deleteMany({
@@ -717,6 +718,7 @@ describe('access, completed projects and export', () => {
         .expect(201)
     ).body as Summary;
     expect(c['02.01']).toBeDefined();
+    await approveCloseout(prisma, p.id);
     await prisma.project.update({ where: { id: p.id }, data: { status: 'COMPLETED' } });
     await as(director)
       .post(`/estimates/${v2.id}/approve`, { expectedUpdatedAt: s2.updatedAt })

@@ -55,7 +55,9 @@ describe('Company settings: Purchase', () => {
     fakeIndents.saveSettings.mockRejectedValueOnce(new Error('No way'));
     await user.click(within(indentForm()).getByRole('radio', { name: /Warn only/ }));
     await user.click(screen.getByRole('button', { name: 'Save purchase settings' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('No way');
+    // Other cards on the tab (materials, hire terms, payment methods) may show their own alerts.
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts.some((a) => a.textContent?.includes('No way'))).toBe(true);
   });
 
   it('shows an error state when the settings cannot load', async () => {
@@ -141,6 +143,7 @@ describe('Company settings: purchase orders', () => {
       poOverBudget: 'warn',
       poDueSoonDays: 7,
       poTerms: 'Pay within 30 days.',
+      poGstInBudget: 'by_project_type',
     });
     expect(fakeIndents.settings.indentOverBudget).toBe('top_approver');
   });

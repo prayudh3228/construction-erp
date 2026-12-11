@@ -413,15 +413,15 @@ interface DepartmentLink {
     | '/gst'
     | '/site-funds'
     | '/tally'
-    | '/hr'
+    | '/employees'
     | '/payroll'
     | '/labour-contractors'
     | '/employee-exits'
     | '/site'
-    | '/sales'
-    | '/quality'
-    | '/safety'
-    | '/legal'
+    | '/sales-crm'
+    | '/quality-register'
+    | '/safety-register'
+    | '/legal-register'
     | '/project-closure'
     | '/reports';
   button: string;
@@ -503,7 +503,7 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         id: 'sales-heading',
         title: 'Sales CRM',
         text: 'Track enquiries, development units, bookings and recorded collections.',
-        to: '/sales',
+        to: '/sales-crm',
         button: 'Open Sales',
       },
     ],
@@ -513,7 +513,7 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         id: 'quality-register-heading',
         title: 'Quality register',
         text: 'Track inspections, tests, defects and corrective actions by project.',
-        to: '/quality',
+        to: '/quality-register',
         button: 'Open quality register',
       },
     ],
@@ -523,7 +523,7 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         id: 'safety-register-heading',
         title: 'Safety register',
         text: 'Track incidents, toolbox talks, permits and follow-up actions.',
-        to: '/safety',
+        to: '/safety-register',
         button: 'Open safety register',
       },
     ],
@@ -533,7 +533,7 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         id: 'legal-register-heading',
         title: 'Legal and compliance',
         text: 'Track licences, approvals, insurance and expiry dates.',
-        to: '/legal',
+        to: '/legal-register',
         button: 'Open legal register',
       },
     ],
@@ -572,11 +572,37 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         button: 'Open Tally integration',
       },
       {
+        show: session?.can('journals', 'view'),
+        id: 'journals-heading',
+        title: 'Journals',
+        text: 'Prepare double-entry journals, route them for approval and review the trial balance.',
+        to: '/journals',
+        button: 'Open journals',
+      },
+      {
+        show: session?.can('bills_payments', 'view'),
+        id: 'invoice-scans-heading',
+        title: 'Invoice scan',
+        text: 'Capture supplier invoices, review browser OCR suggestions and create bill drafts.',
+        to: '/invoice-scans',
+        button: 'Open invoice scan',
+      },
+      {
+        show: session?.can('bills_payments', 'view'),
+        id: 'bills-payments-heading',
+        title: 'Bills and payments',
+        text: 'Register supplier invoices, approve bills and prepare payment vouchers.',
+        to: '/bills-payments',
+        button: 'Open bills and payments',
+      },
+    ],
+    hr: [
+      {
         show: session?.can('employees', 'view') || session?.can('attendance', 'view'),
         id: 'hr-heading',
         title: 'Employees, attendance and leave',
         text: 'Maintain the employee directory, daily attendance and leave requests.',
-        to: '/hr',
+        to: '/employees',
         button: 'Open HR',
       },
       {
@@ -603,6 +629,8 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         to: '/employee-exits',
         button: 'Open employee exits',
       },
+    ],
+    execution: [
       {
         show: session?.can('site_reports', 'view'),
         id: 'site-reports-heading',
@@ -610,30 +638,6 @@ function DepartmentLinks({ departmentId }: { departmentId: string }) {
         text: 'Record daily workforce, work completed, measurements, delays and safety notes.',
         to: '/site',
         button: 'Open site reports',
-      },
-      {
-        show: session?.can('journals', 'view'),
-        id: 'journals-heading',
-        title: 'Journals',
-        text: 'Prepare double-entry journals, route them for approval and review the trial balance.',
-        to: '/journals',
-        button: 'Open journals',
-      },
-      {
-        show: session?.can('bills_payments', 'view'),
-        id: 'invoice-scans-heading',
-        title: 'Invoice scan',
-        text: 'Capture supplier invoices, review browser OCR suggestions and create bill drafts.',
-        to: '/invoice-scans',
-        button: 'Open invoice scan',
-      },
-      {
-        show: session?.can('bills_payments', 'view'),
-        id: 'bills-payments-heading',
-        title: 'Bills and payments',
-        text: 'Register supplier invoices, approve bills and prepare payment vouchers.',
-        to: '/bills-payments',
-        button: 'Open bills and payments',
       },
     ],
     purchase: [

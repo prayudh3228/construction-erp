@@ -14,6 +14,24 @@ import { PrismaService } from '../prisma/prisma.service';
 const dt = (v: string) => new Date(`${v}T00:00:00.000Z`);
 const money = (v: string) => BigInt(v);
 const rate = (amount: bigint, bp: number) => (amount * BigInt(bp)) / 10000n;
+/** Money crosses the API as paise strings; JSON cannot carry bigint. */
+type Jsonable<T> = T extends bigint
+  ? string
+  : T extends Date
+    ? T
+    : T extends object
+      ? { [K in keyof T]: Jsonable<T[K]> }
+      : T;
+function paiseStrings<T>(value: T): Jsonable<T> {
+  if (typeof value === 'bigint') return value.toString() as Jsonable<T>;
+  if (value === null || typeof value !== 'object' || value instanceof Date) {
+    return value as Jsonable<T>;
+  }
+  if (Array.isArray(value)) return value.map((v) => paiseStrings(v)) as Jsonable<T>;
+  return Object.fromEntries(
+    Object.entries(value).map(([k, v]) => [k, paiseStrings(v)]),
+  ) as Jsonable<T>;
+}
 @Injectable()
 export class PayrollService {
   constructor(
@@ -21,7 +39,9 @@ export class PayrollService {
     private readonly audit: AuditService,
   ) {}
   async policies() {
-    return this.prisma.payrollPolicyVersion.findMany({ orderBy: { effectiveFrom: 'desc' } });
+    return paiseStrings(
+      await this.prisma.payrollPolicyVersion.findMany({ orderBy: { effectiveFrom: 'desc' } }),
+    );
   }
   async setPolicy(a: Authenticated, input: PayrollPolicyInput) {
     return this.prisma.$transaction(async (tx) => {
@@ -47,15 +67,17 @@ export class PayrollService {
         },
         tx,
       );
-      return row;
+      return paiseStrings(row);
     });
   }
   async payVersions() {
-    return this.prisma.employeePayVersion.findMany({
-      include: { employee: true },
-      orderBy: [{ employee: { name: 'asc' } }, { effectiveFrom: 'desc' }],
-      take: 2000,
-    });
+    return paiseStrings(
+      await this.prisma.employeePayVersion.findMany({
+        include: { employee: true },
+        orderBy: [{ employee: { name: 'asc' } }, { effectiveFrom: 'desc' }],
+        take: 2000,
+      }),
+    );
   }
   async employeeOptions() {
     return this.prisma.employee.findMany({
@@ -95,7 +117,7 @@ export class PayrollService {
         },
         tx,
       );
-      return row;
+      return paiseStrings(row);
     });
   }
   private view(row: Prisma.PayrollRunGetPayload<{ include: { slips: true } }>): PayrollRunView {

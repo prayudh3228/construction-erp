@@ -1,6 +1,6 @@
 import { type INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
 import { hashPassword } from '../src/auth/password-hasher';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -447,6 +447,15 @@ describe('password change', () => {
 });
 
 describe('per-address throttling', () => {
+  // Phase 34: failures are shared through the database across API instances, so each case
+  // starts from a clean slate instead of inheriting the previous case's failures.
+  beforeEach(async () => {
+    await prisma.authIpFailure.deleteMany({});
+  });
+  afterEach(async () => {
+    await prisma.authIpFailure.deleteMany({});
+  });
+
   it('a source that keeps failing is refused before any password check, even with the right one', async () => {
     const strict = await createTestApp({ AUTH_IP_MAX_FAILURES: 5, AUTH_MAX_FAILED_LOGINS: 20 });
     try {

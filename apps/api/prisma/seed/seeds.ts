@@ -20,6 +20,7 @@ import { demoStockMovementsSeed } from './demo-stock-movements';
 import { demoBillsPaymentsSeed } from './demo-bills-payments';
 import { demoHrSeed } from './demo-hr';
 import { demoSalesSeed } from './demo-sales';
+import { demoPurchaseManagerSeed } from './demo-purchase-manager';
 
 /**
  * A seed adds FAKE demo data only. Never put real names, PANs, GSTINs or bank details here.
@@ -64,4 +65,5 @@ export const seeds: Seed[] = [
   demoBillsPaymentsSeed(),
   demoHrSeed(),
   demoSalesSeed(),
+  demoPurchaseManagerSeed(),
 ];

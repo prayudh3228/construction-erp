@@ -1660,6 +1660,8 @@ enum GstItcStatus {
   PENDING
   ELIGIBLE
   BLOCKED
+
+  @@map("gst_itc_status")
 }
 
 enum GstStatementMatch {
@@ -1667,6 +1669,8 @@ enum GstStatementMatch {
   MATCHED
   MISMATCH
   NOT_IN_STATEMENT
+
+  @@map("gst_statement_match")
 }
 
 model VendorBill {
@@ -1703,7 +1707,6 @@ model VendorBill {
   approvals             VendorBillApproval[]
   allocations           VendorPaymentAllocation[]
   invoiceScan           InvoiceScan?
-  tdsDeductions         TdsDeduction[]
   gstCreditReview       GstCreditReview?
 
   @@unique([vendorId, invoiceKey], map: "vendor_bills_vendor_invoice_key")
@@ -1918,8 +1921,6 @@ model TdsDeduction {
   amountPaise   BigInt        @map("amount_paise")
   panAvailable  Boolean       @map("pan_available")
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  vendorBill    VendorBill?   @relation(fields: [vendorBillId], references: [id])
-  vendorBillId  String?       @db.Uuid
 
   @@index([taxYear, vendorId, categoryKey])
   @@index([projectId, deductionDate])
@@ -2497,8 +2498,8 @@ model SiteReport {
   workforceCount  Int              @default(0) @map("workforce_count")
   workCompleted   String           @map("work_completed")
   delays          Json
-  safetyIssues    Json
-  tomorrowPlan    String?
+  safetyIssues    Json             @map("safety_issues")
+  tomorrowPlan    String?          @map("tomorrow_plan")
   measurements    Json
   note            String?
   createdById     String           @map("created_by_id") @db.Uuid
