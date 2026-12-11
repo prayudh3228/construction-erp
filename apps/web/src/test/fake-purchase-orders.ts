@@ -554,7 +554,7 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
   private changeResult = async (row: Row): Promise<PoLineChangeResult> => ({
     lines: await this.lineViews(row),
     poUpdatedAt: row.updatedAt,
-    total: this.summary(row).total,
+    total: this.summary(row).total ?? '0',
   });
 
   private async detailOf(row: Row): Promise<PoDetail> {
@@ -604,29 +604,36 @@ export class FakePurchaseOrders implements PurchaseOrdersClient {
           )
         : [];
     const mayApproveModule = this.grant('approve');
+    // Q14: Purchase approves, and the maker never approves their own order.
+    const maker = row.createdById !== null && row.createdById === this.me()?.id;
     const mayApprove =
-      row.status === 'submitted' && mayApproveModule && (!row.top || !!access?.allProjects);
+      row.status === 'submitted' &&
+      mayApproveModule &&
+      !maker &&
+      (!row.top || !!access?.allProjects);
     const approval: PoApprovalView | null =
       row.status === 'draft' ||
       row.poDate === null ||
       (row.status === 'cancelled' && !row.approvedAt)
         ? null
         : {
-            amount: s.total,
-            routeAmount: row.top ? '100000000000' : s.total,
+            amount: s.total ?? '0',
+            routeAmount: row.top ? '100000000000' : (s.total ?? '0'),
             topApproverForBudget: row.top,
             date: row.poDate,
             mode: 'single',
-            steps: [{ roleNames: ['Director'] }],
+            steps: [{ roleNames: ['Purchase'] }],
             given: row.given.map((g) => ({ ...g })),
-            nextRoleNames: row.status === 'submitted' ? ['Director'] : [],
+            nextRoleNames: row.status === 'submitted' ? ['Purchase'] : [],
             mayApprove,
             mayDecide: mayApprove,
             refusal:
               row.status === 'submitted' && !mayApprove
-                ? row.top
-                  ? 'This purchase order is over budget, so only the top approver may approve it.'
-                  : 'You do not have the right to approve purchase orders.'
+                ? maker
+                  ? 'You submitted this purchase order, so someone else must approve it.'
+                  : row.top
+                    ? 'This purchase order is over budget, so only the top approver may approve it.'
+                    : 'You do not have the right to approve purchase orders.'
                 : row.status === 'approved' || row.status === 'issued' || row.status === 'closed'
                   ? 'This purchase order is already approved.'
                   : null,

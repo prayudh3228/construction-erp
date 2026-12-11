@@ -262,7 +262,23 @@ export class AuthService {
 
   /** Password check behind the hash gate; 503 when the server is flooded with sign-ins. */
   async verifyGated(password: string, hash: string): Promise<boolean> {
-    const result = await this.hashGate.run(() => verifyPassword(password, hash));
+    const result = await this.hashGate.run(() =>
+      this.prisma.$transaction(
+        async (tx) => {
+          // Transaction advisory locks cap scrypt work at eight across every API instance.
+          for (let waited = 0; waited <= 64; waited += 1) {
+            for (let slot = 0; slot < 8; slot += 1) {
+              const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>`
+                SELECT pg_try_advisory_xact_lock(1852738100, ${slot}) AS acquired`;
+              if (lock?.acquired) return verifyPassword(password, hash);
+            }
+            if (waited < 64) await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return null;
+        },
+        { maxWait: 5_000, timeout: 30_000 },
+      ),
+    );
     if (result === null) {
       throw apiError(
         HttpStatus.SERVICE_UNAVAILABLE,

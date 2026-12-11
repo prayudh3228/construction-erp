@@ -5,16 +5,16 @@ import { AppText, Badge, Button, Card } from '@/components/ui';
 import { useConnectivity } from '@/state/network';
 import { describeSync, useSyncStatus } from '@/state/sync';
 import { colors, space } from '@/theme';
+import { syncPendingAttendance } from '@/data/offline-sync';
 
 const CONNECTION_LABEL = { online: 'Online', offline: 'Offline', unknown: 'Checking…' } as const;
 
-/** What is waiting to be sent, and the connection. The real queue arrives in Phase 28. */
+/** What is waiting to be sent, and the connection. */
 export default function SyncScreen() {
   const connectivity = useConnectivity();
   const status = useSyncStatus();
   const summary = describeSync(status, connectivity);
 
-  // There is no queue to send yet (Phase 28), so the button stays off and always says why.
   const reason =
     connectivity === 'offline'
       ? 'You are offline. Sync starts by itself when you are back online.'
@@ -22,7 +22,7 @@ export default function SyncScreen() {
         ? 'Sending now…'
         : status.pending === 0 && status.state !== 'error'
           ? 'Nothing is waiting to be sent.'
-          : 'Sending by hand arrives in phase 28. Until then, sync runs by itself.';
+          : 'Entries sync automatically when there is a connection.';
 
   return (
     <Screen title="Sync">
@@ -47,8 +47,9 @@ export default function SyncScreen() {
           label="Sync now"
           icon="sync-outline"
           size="lg"
-          disabled
+          disabled={connectivity !== 'online' || status.state === 'syncing' || status.pending === 0}
           loading={status.state === 'syncing'}
+          onPress={() => void syncPendingAttendance()}
           accessibilityHint={reason}
         />
         <AppText variant="small" style={styles.center}>
@@ -57,7 +58,9 @@ export default function SyncScreen() {
       </View>
 
       <AppText variant="caption" style={styles.center}>
-        Entries made on this phone are saved first and sent in order, never twice. (Phase 28)
+        Attendance and site photos are saved on the phone first, then sent in order when online.
+        Attendance retries use a server idempotency key; uploaded photos are saved as project
+        documents.
       </AppText>
     </Screen>
   );

@@ -90,7 +90,7 @@ type LineRow = PurchaseOrderLine & {
   rfqAward?: { rfq: { number: string | null } } | null;
 };
 type Row = PurchaseOrder & {
-  project: { code: string; name: string };
+  project: { code: string; name: string; type: 'CONTRACT' | 'DEVELOPMENT' };
   block: { name: string } | null;
   vendor: { tallyName: string; legalName: string } | null;
   _count?: { lines: number };
@@ -122,7 +122,7 @@ const isoOf = (d: Date): IsoDate => d.toISOString().slice(0, 10);
 const dateOf = (iso: IsoDate) => new Date(`${iso}T00:00:00.000Z`);
 const str = (v: bigint | null) => (v === null ? null : v.toString());
 const WITH_HEAD = {
-  project: { select: { code: true, name: true } },
+  project: { select: { code: true, name: true, type: true } },
   block: { select: { name: true } },
   vendor: { select: { tallyName: true, legalName: true } },
 } as const;
@@ -186,19 +186,19 @@ function refused(message: string) {
   return apiError(HttpStatus.FORBIDDEN, 'APPROVAL_REFUSED', message);
 }
 
-function toLineView(r: LineRow): PoLineView {
+function toLineView(r: LineRow, hideRates = false): PoLineView {
   return {
     id: r.id,
     position: r.position,
     description: r.description,
     unit: r.unit,
     quantity: qtyOf(r.quantity),
-    rate: str(r.ratePaise),
-    discountBp: r.discountBp,
-    gstRateBp: r.gstRateBp,
-    taxable: str(r.taxablePaise),
-    tax: str(r.taxPaise),
-    total: str(r.totalPaise),
+    rate: hideRates ? null : str(r.ratePaise),
+    discountBp: hideRates ? null : r.discountBp,
+    gstRateBp: hideRates ? null : r.gstRateBp,
+    taxable: hideRates ? null : str(r.taxablePaise),
+    tax: hideRates ? null : str(r.taxPaise),
+    total: hideRates ? null : str(r.totalPaise),
     costCodeId: r.costCodeId,
     costCode: r.costCode?.code ?? null,
     costCodeName: r.costCode?.name ?? null,
@@ -283,7 +283,16 @@ export class PurchaseOrdersService {
     return toIsoDateInIndia(this.clock.now());
   }
 
-  private summary(row: Row, dueSoonDays: number, lineCount?: number): PoSummary {
+  /** Stores may see order quantities for receiving; prices stay hidden at the API boundary. */
+  private hideRates(auth: Authenticated): boolean {
+    return (
+      hasGrant(auth.role.grants, 'stock', 'approve') &&
+      !hasGrant(auth.role.grants, 'purchase_orders', 'edit') &&
+      !hasGrant(auth.role.grants, 'purchase_orders', 'approve')
+    );
+  }
+
+  private summary(row: Row, dueSoonDays: number, lineCount?: number, hideRates = false): PoSummary {
     const status = STATUS[row.status];
     return {
       id: row.id,
@@ -304,9 +313,9 @@ export class PurchaseOrdersService {
         this.today(),
         dueSoonDays,
       ),
-      taxable: row.taxablePaise.toString(),
-      tax: row.taxPaise.toString(),
-      total: row.totalPaise.toString(),
+      taxable: hideRates ? null : row.taxablePaise.toString(),
+      tax: hideRates ? null : row.taxPaise.toString(),
+      total: hideRates ? null : row.totalPaise.toString(),
       lineCount: lineCount ?? row._count?.lines ?? 0,
       overBudget: row.overBudget,
       poDate: row.poDate ? isoOf(row.poDate) : null,
@@ -603,11 +612,17 @@ export class PurchaseOrdersService {
 
   private async budgetCheck(
     db: Db,
-    row: PurchaseOrder,
+    row: Row,
     lines: PurchaseOrderLine[],
   ): Promise<IndentBudgetCheck> {
+    const gstRule = (await purchaseSettingsOf(db)).poGstInBudget;
+    const includeGst =
+      gstRule === 'always' || (gstRule === 'by_project_type' && row.project.type === 'DEVELOPMENT');
     const mine = indentAmountsByCode(
-      lines.map((l) => ({ costCodeId: l.costCodeId, amount: l.taxablePaise as Paise | null })),
+      lines.map((l) => ({
+        costCodeId: l.costCodeId,
+        amount: includeGst ? (l.totalPaise as Paise | null) : (l.taxablePaise as Paise | null),
+      })),
     );
     const { estimateId, amounts } = await this.budgets.baselineByCostCode(row.projectId, db);
     const committed = await committedByCode(
@@ -642,7 +657,11 @@ export class PurchaseOrdersService {
     };
   }
 
-  private budgetView(auth: Authenticated, stored: StoredBudgetCheck): PoBudgetView {
+  private budgetView(
+    auth: Authenticated,
+    stored: StoredBudgetCheck,
+    hideRates = false,
+  ): PoBudgetView {
     const visible = hasGrant(auth.role.grants, 'estimates', 'view');
     return {
       hasBaseline: stored.hasBaseline,
@@ -654,7 +673,7 @@ export class PurchaseOrdersService {
         name: r.name,
         budget: visible ? r.budget : null,
         committed: visible ? r.committed : null,
-        thisOrder: r.thisOrder,
+        thisOrder: hideRates ? null : r.thisOrder,
         remaining: visible ? r.remaining : null,
         status: r.status,
       })),
@@ -782,7 +801,7 @@ export class PurchaseOrdersService {
     const settings = await purchaseSettingsOf(this.prisma);
     const next = await this.nextRolesFor(rows);
     return rows.map((r) => ({
-      ...this.summary(r, settings.poDueSoonDays),
+      ...this.summary(r, settings.poDueSoonDays, undefined, this.hideRates(auth)),
       nextRoleNames: next.get(r.id) ?? [],
     }));
   }
@@ -912,8 +931,9 @@ export class PurchaseOrdersService {
     const mine = this.mayWork(auth, row);
     const purchase = hasGrant(g, 'purchase_orders', 'edit');
     const open = row.status === 'APPROVED' || row.status === 'ISSUED';
+    const hideRates = this.hideRates(auth);
     return {
-      ...this.summary(row, settings.poDueSoonDays, lines.length),
+      ...this.summary(row, settings.poDueSoonDays, lines.length, hideRates),
       nextRoleNames: approval?.nextRoleNames ?? [],
       deliveryAddress: row.deliveryAddress,
       contactName: row.contactName,
@@ -927,21 +947,21 @@ export class PurchaseOrdersService {
       supply: isDraft ? supply.supply : (row.supplyType as SupplyType),
       placeOfSupply: isDraft ? supply.place : row.placeOfSupply,
       vendorStateKnown: supply.vendorStateKnown,
-      cgst: row.cgstPaise.toString(),
-      sgst: row.sgstPaise.toString(),
-      igst: row.igstPaise.toString(),
+      cgst: hideRates ? null : row.cgstPaise.toString(),
+      sgst: hideRates ? null : row.sgstPaise.toString(),
+      igst: hideRates ? null : row.igstPaise.toString(),
       ...(await this.partyBlocks(row)),
-      lines: lines.map(toLineView),
-      budget: this.budgetView(auth, live),
-      budgetAtSubmit: stored ? this.budgetView(auth, stored) : null,
+      lines: lines.map((line) => toLineView(line, hideRates)),
+      budget: this.budgetView(auth, live, hideRates),
+      budgetAtSubmit: stored ? this.budgetView(auth, stored, hideRates) : null,
       overBudgetReason: row.overBudgetReason,
       overBudgetRule: settings.poOverBudget,
       gstRatesBp: [...(gstRatesOn(versions, this.today()) ?? [])],
       submitProblems,
-      approval,
+      approval: hideRates ? null : approval,
       revisions: revisions.map((r) => ({
         revision: r.revision,
-        total: r.totalPaise.toString(),
+        total: hideRates ? null : r.totalPaise.toString(),
         reason: r.reason,
         createdByName: r.createdByName,
         createdAt: r.createdAt.toISOString(),
@@ -1296,7 +1316,7 @@ export class PurchaseOrdersService {
       include: WITH_LINE,
       orderBy: { position: 'asc' },
     });
-    return rows.map(toLineView);
+    return rows.map((row) => toLineView(row));
   }
 
   async addLines(
@@ -2318,7 +2338,7 @@ export class PurchaseOrdersService {
         total: row.totalPaise.toString(),
         paymentTerms: row.paymentTerms,
         terms: row.terms,
-        lines: lines.map(toLineView),
+        lines: lines.map((line) => toLineView(line)),
       };
       await tx.purchaseOrderRevision.create({
         data: {
@@ -2482,6 +2502,7 @@ export class PurchaseOrdersService {
     auth: Authenticated,
     q: PoListQuery,
   ): Promise<{ name: string; header: string[]; rows: (string | null)[][] }> {
+    const hideRates = this.hideRates(auth);
     let projectCode: string | null = null;
     if (q.projectId) projectCode = (await this.access.assertVisible(auth, q.projectId)).code;
     const where = this.listWhere(auth, q);
@@ -2498,7 +2519,7 @@ export class PurchaseOrdersService {
     const rows: (string | null)[][] = [];
     for (const o of orders) {
       for (const l of o.lines) {
-        rows.push([
+        const row: (string | null)[] = [
           poLabel(o.number, o.revision) ?? 'Draft',
           o.project.code,
           o.vendor?.tallyName ?? null,
@@ -2512,13 +2533,17 @@ export class PurchaseOrdersService {
           l.indentLine?.indent.number ?? null,
           l.unit,
           qtyOf(l.quantity),
-          rupee(l.ratePaise),
-          pct(l.discountBp),
-          pct(l.gstRateBp),
-          rupee(l.taxablePaise),
-          rupee(l.taxPaise),
-          rupee(l.totalPaise),
-        ]);
+        ];
+        if (!hideRates)
+          row.push(
+            rupee(l.ratePaise),
+            pct(l.discountBp),
+            pct(l.gstRateBp),
+            rupee(l.taxablePaise),
+            rupee(l.taxPaise),
+            rupee(l.totalPaise),
+          );
+        rows.push(row);
       }
     }
     await this.audit.record({
@@ -2546,12 +2571,7 @@ export class PurchaseOrdersService {
         'Indent',
         'Unit',
         'Quantity',
-        'Rate',
-        'Discount',
-        'GST rate',
-        'Taxable',
-        'GST',
-        'Line total',
+        ...(!hideRates ? ['Rate', 'Discount', 'GST rate', 'Taxable', 'GST', 'Line total'] : []),
       ],
       rows,
     };

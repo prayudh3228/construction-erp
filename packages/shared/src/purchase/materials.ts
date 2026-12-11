@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * The material list (Q12): names and units that indent lines are picked from. For now it only
  * suggests a name and fills the unit; an indent line keeps its own text, so a line can still ask
@@ -10,6 +12,13 @@ export interface MaterialView {
   unit: string;
   category: string;
 }
+
+export const saveMaterialSchema = z.object({
+  name: z.string().trim().min(1).max(300),
+  unit: z.string().trim().min(1).max(20),
+  category: z.string().trim().min(1).max(80),
+});
+export type SaveMaterial = z.infer<typeof saveMaterialSchema>;
 
 /** The material whose name matches the text (case and spacing ignored), if any. */
 export function findMaterial<T extends { name: string }>(

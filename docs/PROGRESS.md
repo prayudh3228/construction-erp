@@ -4,10 +4,10 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 
 ## Status
 
-- **Current phase:** 12 (purchase order, a milestone), built whole, pull request open for review. Phases 0 to 11 are merged (Phase 11 PR #17). `v0.1` released 07-12-2026 (tags are made by the owner on GitHub; cloud sessions cannot push tags).
-- **Next:** Phase 12 merges; Phases 13 to 34 then run in one thread, only once the owner approves its start.
-- Rules: one phase at a time, built whole (no sub-phases), own branch, one PR, stop for approval. Lesser tasks (screens to a spec, docs, routine reviews) go to Sonnet sub-agents. Keep this file short: one short section per finished phase.
-- Open questions for the company: Q5 permission table, Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list, Q9 approval of new parties and a sample party list, Q10 default folders and BOQ approval, the stores' real material list (Q12 part 3, later), the real vendor list (Q13 part 4, after everything is confirmed), Q14 PO defaults (who approves POs, GST in the budget check on development projects, PO terms and numbering, the GST list, PO rates for Stores). Answered: Q1 (A1 to A7), Q8 part 2 (only the Director changes project status), Q10 part 1 (no tender tracking needed, 07-12-2026), Q11 (simple task list, default delay reasons and alert windows, baselines proposed by a senior planner or project manager and approved by the Director, 08-12-2026), Q12 (over budget goes to the Director; Senior planner and Project manager approve indents; demo material list until the stores share theirs, 08-12-2026), Q13 (GST in landed cost by project type confirmed; 3 quotes or an explanation confirmed; an award not to the lowest needs the Director, 10-12-2026).
+- **Current phase:** all 34 phases built. Phases 0 to 12 are merged. Phases 13 to 34 are in PR #20 (`codex/phases-13-34`); its CI fixes are in PR #21 (into that branch). `v0.1` released 07-12-2026 (tags are made by the owner on GitHub; cloud sessions cannot push tags).
+- **Next:** owner merges #21 into the Codex branch, then reviews and merges #20. Migrations run cleanly on a fresh database in CI. Then: integration tests for phases 13 to 34, and replacing demo data with company data.
+- Rules: phases 13 to 34 are being delivered as one owner-approved combined effort on this branch; preserve this handoff across token resets. Use editable demo defaults for unresolved company choices. Keep all amounts in integer paise, tax/thresholds/limits dated settings, API access enforced, and record assumptions/questions. Do not push or publish without an explicit request.
+- Open questions for the company: Q5 permission table, Q6 approval limits, Q7 document number formats, Q8 part 1 cost-code list, Q9 approval of new parties and a sample party list, Q10 default folders and BOQ approval, the stores' real material list (Q12 part 3, later), the real vendor list (Q13 part 4, after everything is confirmed), Q14 answered: Purchase managers approve POs with Admin-editable limits; Development budget checks include GST; demo terms, numbering and GST lists remain editable; Stores cannot see PO rates. Other company-specific open questions use editable demo defaults as appropriate. Answered: Q1 (A1 to A7), Q8 part 2 (only the Director changes project status), Q10 part 1 (no tender tracking needed, 07-12-2026), Q11 (simple task list, default delay reasons and alert windows, baselines proposed by a senior planner or project manager and approved by the Director, 08-12-2026), Q12 (over budget goes to the Director; Senior planner and Project manager approve indents; demo material list until the stores share theirs, 08-12-2026), Q13 (GST in landed cost by project type confirmed; 3 quotes or an explanation confirmed; an award not to the lowest needs the Director, 10-12-2026).
 
 ## What exists (Phases 0 to 12)
 
@@ -32,9 +32,33 @@ A fresh session resumes from this file. Read it, then only the files the next ph
 ### Phase 12: Purchase order (10-12-2026, milestone)
 
 - Shared `packages/shared/src/purchase/purchase-orders.ts` (line money with CGST/SGST or IGST, totals, supply type, dated GST lists, delivery state, submit problems, schemas); API `apps/api/src/purchase/purchase-orders.*`, `gst-rates.service.ts`, `commitments.ts` (`/api/purchase-orders`, `/api/admin/settings/gst-rates`); migration `20261210120000_purchase_orders` (`purchase_orders`, `purchase_order_lines`, `purchase_order_approvals`, `purchase_order_revisions`, `gst_rate_versions`, three `purchase_settings` columns, guard triggers); seed `0016-demo-purchase-orders`. Web `/purchase-orders`, `/purchase-orders/$poId`, standalone print page, settings, Purchase card, "Ordered" column on indents. Guide `docs/guides/phase-12.md`.
-- Rules: one project, one vendor; lines from approved indents (never above the indent quantity), from RFQ awards of that vendor (award then locked), or free; numbered at first submission; budget commitment moves from indent estimate to PO price (A145); over-budget rule a setting; dated PO limits (demo: the Director); send, acceptance, delivery date changes, due soon/overdue, close, cancel; revisions keep the approved snapshot. A140 to A151, Q14.
+- Rules: one project, one vendor; lines from approved indents (never above the indent quantity), from RFQ awards of that vendor (award then locked), or free; numbered at first submission; budget commitment moves from indent estimate to PO price (A145); over-budget rule a setting; dated PO limits (demo: purchase managers, editable in Admin); send, acceptance, delivery date changes, due soon/overdue, close, cancel; revisions keep the approved snapshot. A140 to A151, Q14 answered (A153).
 - Fresh-eyes review (Sonnet, milestone, covers Phases 7 to 12 touch points): fixed unknown vendor or project state letting a PO go with a guessed GST split (now a submit problem), return/reject by the submitter, delete without a stale check, Reject shown for revisions, CGST/SGST/IGST not frozen by the trigger. Left as low: vendor/GST/code rules are not checked again at final approval (A147); party merge does not recompute a moved draft's GST split until its next edit; list and export cap of 2,000 orders.
 - Runs (10-12-2026): `pnpm test:clean` twice from an empty database, both passing (shared 541, API unit 39, web 622, mobile cached pass, integration 284). E2E 53 of 54 on a fresh local stack (twice); the one failure was `settings-audit.spec.ts` expecting the PO series preview at 0001, which the demo POs now use; fixed to any number and rerun twice, passing.
+
+### Phases 13 to 34 (built with Codex on `codex/phases-13-34`, PR #20; CI fixed in PR #21, 11-12-2026)
+
+Each phase has a user guide `docs/guides/phase-NN.md` and assumptions A152 to A175. Demo defaults are Admin-editable; verify tax rules and limits with the company's CA before go-live.
+
+- **13 Goods receipt and stock ledger:** `/goods-receipts`; receipts against issued PO lines, accepted/rejected quantities (rejected needs a reason), append-only stock ledger, project stock locations. Stores never see PO rates (Q14).
+- **14 Issues and transfers:** `/stock-movements`; weighted-average cost, on-hand checks, atomic transfers. Admin material list in Purchase settings.
+- **15 Hired items:** `/hire-agreements`; numbered, dated approval (demo Stores up to ₹5 lakh, then Director), delivery/usage/return logs.
+- **16 Bills and payments:** `/bills-payments`; three-way match for PO bills, reasons for non-PO bills, allocations never above approved balance (A157).
+- **17 Journals:** `/journals`; editable demo chart, balanced journals, Finance/Director limits, day book and trial balance (A158).
+- **18 Invoice scan:** `/invoice-scans`; browser OCR (Tesseract.js, PDF.js) as suggestions, Finance reviews before a bill draft (A159).
+- **19 TDS:** `/tds`; dated rules per party TDS category, deduction at payment completion, challan deposits (A160).
+- **20 GST:** `/gst`; input credit review against the supplier statement, working papers only (A161).
+- **21 Site funds:** `/site-funds`; voucher, approval, issue, settlement with expenses plus returned cash.
+- **22 Tally:** `/tally`; demo adapter (Q3), ledger mappings, opening/trial-balance import, approved-journal XML/CSV export, monthly reconciliation.
+- **23 to 26 HR:** `/employees` (directory, attendance, leave), `/payroll` (dated pay and policy, immutable slips, zero demo statutory rates), `/labour-contractors` (monthly statements, maker/checker), `/employee-exits` (clearance, settlement, deactivation ends sessions).
+- **27 Site web:** `/site`; daily reports, one per project and day.
+- **28 to 29 Mobile:** SQLite queue for attendance check-in/out and photo capture; Site holds `documents:create` for uploads (A170, see Q15).
+- **30 Sales:** `/sales-crm`; leads, units, bookings, invoices, collections (development projects).
+- **31 Quality, Safety, Legal:** `/quality-register`, `/safety-register`, `/legal-register`.
+- **32 Project closure:** `/project-closure`; completion needs an approved closeout (API and database trigger).
+- **33 Dashboards:** `/reports`. **34 Hardening:** slim non-root API image, shared Postgres sign-in throttling (`auth_ip_failures`), scrypt cap, S3 storage, ClamAV, backup scripts (A175).
+- **CI fix (PR #21):** migration `20270102100000_approval_defaults_alignment` (Q14 Purchase approves POs in the starting policy, hire starting policy, journal duplicate Director removed, Purchase/Stores approve grants); schema matched to migrations; bigint sent as a string app-wide; new pages moved off department paths (`/hr`, `/sales`, `/quality`, `/safety`, `/legal` are department pages again); demo `demo.purchasemgr` approves demo POs (seed `0024`).
+- **Not yet covered by tests:** phases 13 to 34 have no integration tests of their own (only the route-permission matrix and the earlier suites touch them). Add tests before go-live.
 
 ## Commands
 

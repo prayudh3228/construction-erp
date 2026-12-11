@@ -36,6 +36,7 @@ export function PurchaseOrderPrintPage() {
   const canView = session?.can('purchase_orders', 'view') ?? false;
   const query = usePurchaseOrder(id, canView);
   const po = query.data;
+  const ratesVisible = po?.total !== null;
   usePageTitle(po ? (poLabel(po.number, po.revision) ?? 'Draft purchase order') : 'Purchase order');
 
   const back = (
@@ -167,21 +168,31 @@ export function PurchaseOrderPrintPage() {
               <th scope="col" className={cell}>
                 Unit
               </th>
-              <th scope="col" className={`${cell} text-right`}>
-                Rate
-              </th>
-              <th scope="col" className={`${cell} text-right`}>
-                Discount
-              </th>
-              <th scope="col" className={`${cell} text-right`}>
-                Taxable
-              </th>
-              <th scope="col" className={`${cell} text-right`}>
-                GST
-              </th>
-              <th scope="col" className={`${cell} text-right`}>
-                Total
-              </th>
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Rate
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Discount
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Taxable
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  GST
+                </th>
+              )}
+              {ratesVisible && (
+                <th scope="col" className={`${cell} text-right`}>
+                  Total
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -191,31 +202,43 @@ export function PurchaseOrderPrintPage() {
                 <td className={cell}>{l.description}</td>
                 <td className={`${cell} tabular text-right`}>{quantityShown(l.quantity)}</td>
                 <td className={cell}>{l.unit}</td>
-                <td className={`${cell} tabular text-right`}>{rupees(l.rate)}</td>
-                <td className={`${cell} tabular text-right`}>{formatRateBp(l.discountBp)}</td>
-                <td className={`${cell} tabular text-right`}>{rupees(l.taxable)}</td>
-                <td className={`${cell} tabular text-right`}>
-                  {l.gstRateBp === null ? '' : formatRateBp(l.gstRateBp)}
-                </td>
-                <td className={`${cell} tabular text-right`}>{rupees(l.total)}</td>
+                {ratesVisible && <td className={`${cell} tabular text-right`}>{rupees(l.rate)}</td>}
+                {ratesVisible && (
+                  <td className={`${cell} tabular text-right`}>
+                    {l.discountBp === null ? '' : formatRateBp(l.discountBp)}
+                  </td>
+                )}
+                {ratesVisible && (
+                  <td className={`${cell} tabular text-right`}>{rupees(l.taxable)}</td>
+                )}
+                {ratesVisible && (
+                  <>
+                    <td className={`${cell} tabular text-right`}>
+                      {l.gstRateBp === null ? '' : formatRateBp(l.gstRateBp)}
+                    </td>
+                    <td className={`${cell} tabular text-right`}>{rupees(l.total)}</td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      <dl className="ml-auto max-w-xs space-y-1 text-sm">
-        <Row label="Taxable amount" value={po.taxable} />
-        {within ? (
-          <>
-            <Row label="CGST" value={po.cgst} />
-            <Row label="SGST" value={po.sgst} />
-          </>
-        ) : (
-          <Row label="IGST" value={po.igst} />
-        )}
-        <Row label="Total" value={po.total} strong />
-      </dl>
+      {ratesVisible && (
+        <dl className="ml-auto max-w-xs space-y-1 text-sm">
+          <Row label="Taxable amount" value={po.taxable} />
+          {within ? (
+            <>
+              <Row label="CGST" value={po.cgst} />
+              <Row label="SGST" value={po.sgst} />
+            </>
+          ) : (
+            <Row label="IGST" value={po.igst} />
+          )}
+          <Row label="Total" value={po.total} strong />
+        </dl>
+      )}
 
       <section className="space-y-3 text-sm">
         <p>
@@ -265,13 +288,13 @@ function PartyBlock({ title, party }: { title: string; party: PoPartyBlock | nul
   );
 }
 
-function Row({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function Row({ label, value, strong }: { label: string; value: string | null; strong?: boolean }) {
   return (
     <div
       className={`flex justify-between gap-4 ${strong ? 'border-t border-black/60 pt-1 font-semibold' : ''}`}
     >
       <dt>{label}</dt>
-      <dd className="tabular">{formatINR(paiseOf(value))}</dd>
+      <dd className="tabular">{value === null ? '—' : formatINR(paiseOf(value))}</dd>
     </div>
   );
 }

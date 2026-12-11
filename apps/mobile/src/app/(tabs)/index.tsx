@@ -1,11 +1,22 @@
 import {
   PROJECT_TYPE_LABELS,
+  mobileAttendanceResultSchema,
   type ProjectSummary,
   formatDate,
   toIsoDateInIndia,
 } from '@erp/shared';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useState } from 'react';
+import { useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
+import { apiFetch } from '@/lib/api';
+import {
+  enqueueAttendance,
+  getLocalAttendance,
+  saveSelfAttendance,
+  syncPendingAttendance,
+} from '@/data/offline-sync';
+import { sessionToken } from '@/state/session';
+import { useConnectivity } from '@/state/network';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Screen } from '@/components/Screen';
@@ -21,27 +32,86 @@ import {
 } from '@/components/ui';
 import { useProjects } from '@/data/projects';
 import { useSession } from '@/state/session';
-import { currentSiteStore, useCurrentSiteId } from '@/state/site';
+import { persistCurrentSite, restoreCurrentSite, useCurrentSiteId } from '@/state/site';
 import { TOUCH_TARGET, colors, radii, space } from '@/theme';
 
-/** Site actions. Each arrives in a later phase; the tiles show where they will live. */
-const ACTIONS: { label: string; icon: IconName; phase: number }[] = [
-  { label: 'Mark attendance', icon: 'people-outline', phase: 28 },
-  { label: 'Receive goods', icon: 'cube-outline', phase: 29 },
-  { label: 'Issue material', icon: 'arrow-redo-outline', phase: 29 },
-  { label: 'Site voucher', icon: 'receipt-outline', phase: 29 },
-  { label: 'Progress photo', icon: 'images-outline', phase: 29 },
+const ACTIONS: {
+  label: string;
+  icon: IconName;
+  task: 'receive' | 'issue' | 'voucher' | 'capture';
+}[] = [
+  { label: 'Receive goods', icon: 'cube-outline', task: 'receive' },
+  { label: 'Issue material', icon: 'arrow-redo-outline', task: 'issue' },
+  { label: 'Site voucher', icon: 'receipt-outline', task: 'voucher' },
+  { label: 'Progress photo', icon: 'images-outline', task: 'capture' },
 ];
 
 export default function TodayScreen() {
   const session = useSession();
+  const router = useRouter();
   const projects = useProjects();
   const siteId = useCurrentSiteId();
+  const connectivity = useConnectivity();
+  const [attendance, setAttendance] = useState<{
+    status: string;
+    checkIn: string | null;
+    checkOut: string | null;
+  } | null>(null);
   const [picking, setPicking] = useState(false);
   const today = formatDate(toIsoDateInIndia(new Date()));
+  const isoToday = toIsoDateInIndia(new Date());
+  useEffect(() => {
+    if (projects.status === 'success') void restoreCurrentSite(projects.data.map((p) => p.id));
+  }, [
+    projects.status,
+    projects.status === 'success' ? projects.data.map((p) => p.id).join(',') : '',
+  ]);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      if (!siteId) return;
+      const local = await getLocalAttendance(isoToday, siteId);
+      if (alive) setAttendance(local);
+      const token = sessionToken();
+      if (connectivity === 'online' && token && session?.me) {
+        const server = await apiFetch(
+          `/employees/attendance/self?date=${isoToday}&projectId=${siteId}`,
+          { token, schema: mobileAttendanceResultSchema },
+        ).catch(() => undefined);
+        if (alive && server !== undefined) {
+          const snapshot = server
+            ? {
+                status: server.status,
+                checkIn: server.checkIn ?? null,
+                checkOut: server.checkOut ?? null,
+              }
+            : null;
+          setAttendance(snapshot);
+          await saveSelfAttendance(isoToday, siteId, snapshot);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [isoToday, connectivity, session?.me, siteId]);
+  const markAttendance = async (action: 'check_in' | 'check_out') => {
+    if (!siteId) return;
+    const id = await enqueueAttendance(siteId, action, new Date().toISOString());
+    void id;
+    setAttendance(await getLocalAttendance(isoToday, siteId));
+    if (connectivity === 'online') void syncPendingAttendance();
+  };
 
   const site =
     projects.status === 'success' ? projects.data.find((p) => p.id === siteId) : undefined;
+  const permissions = session?.me?.user.access.permissions;
+  const visibleActions = ACTIONS.filter((action) => {
+    if (session?.demo) return true;
+    if (action.task === 'capture') return permissions?.documents?.includes('create') ?? false;
+    if (action.task === 'voucher') return permissions?.site_funds?.includes('create') ?? false;
+    return permissions?.stock?.includes('create') ?? false;
+  });
 
   return (
     <Screen title="Today">
@@ -93,26 +163,50 @@ export default function TodayScreen() {
         </Card>
       )}
 
+      {session?.me?.user.access.permissions.attendance?.includes('create') && siteId && (
+        <Card>
+          <AppText variant="subheading">Attendance</AppText>
+          <AppText variant="small">
+            {attendance?.checkIn
+              ? `Checked in at ${attendance.checkIn}`
+              : 'No check-in recorded today'}
+            {attendance?.checkOut ? ` · checked out at ${attendance.checkOut}` : ''}
+          </AppText>
+          <Button
+            label={attendance?.checkIn ? 'Check out' : 'Check in'}
+            icon="time-outline"
+            disabled={!!attendance?.checkOut}
+            onPress={() =>
+              void markAttendance(attendance?.checkIn ? 'check_out' : 'check_in').catch(
+                () => undefined,
+              )
+            }
+          />
+        </Card>
+      )}
+
       <View style={styles.section}>
         <AppText variant="subheading" accessibilityRole="header">
           Site actions
         </AppText>
         <View style={styles.grid}>
-          {ACTIONS.map((a) => (
-            <View
+          {visibleActions.map((a) => (
+            <Pressable
               key={a.label}
-              style={styles.tile}
-              accessible
+              style={({ pressed }) => [styles.tile, pressed && { opacity: 0.8 }]}
               accessibilityRole="button"
-              accessibilityState={{ disabled: true }}
-              accessibilityLabel={`${a.label}. Coming in phase ${a.phase}.`}
+              accessibilityLabel={a.label}
+              onPress={() =>
+                a.task === 'capture'
+                  ? router.push('/(tabs)/capture')
+                  : router.push({ pathname: '/(tabs)/site-tools', params: { task: a.task } })
+              }
             >
-              <Ionicons name={a.icon} size={28} color={colors['muted-foreground']} />
+              <Ionicons name={a.icon} size={28} color={colors.primary} />
               <AppText variant="bodyStrong" style={styles.tileLabel}>
                 {a.label}
               </AppText>
-              <AppText variant="caption">Coming in phase {a.phase}</AppText>
-            </View>
+            </Pressable>
           ))}
         </View>
       </View>
@@ -124,7 +218,7 @@ export default function TodayScreen() {
           selectedId={siteId}
           onClose={() => setPicking(false)}
           onPick={(id) => {
-            currentSiteStore.set(id);
+            void persistCurrentSite(id);
             setPicking(false);
           }}
         />
@@ -212,7 +306,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors['surface-muted'],
   },
-  tileLabel: { color: colors['muted-foreground'] },
+  tileLabel: { color: colors.foreground },
   sheet: { flex: 1, backgroundColor: colors.background },
   sheetHeader: {
     flexDirection: 'row',

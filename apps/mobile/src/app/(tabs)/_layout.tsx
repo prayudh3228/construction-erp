@@ -13,6 +13,7 @@ import {
   useSessionStatus,
 } from '@/state/session';
 import { TOUCH_TARGET, colors } from '@/theme';
+import { initializeOfflineSync, syncPendingAttendance } from '@/data/offline-sync';
 
 const TABS: { name: string; title: string; icon: IconName; iconActive: IconName }[] = [
   { name: 'index', title: 'Today', icon: 'today-outline', iconActive: 'today' },
@@ -41,6 +42,12 @@ export default function TabsLayout() {
     const timer = setInterval(() => void recheckSession(), recheckInterval());
     return () => clearInterval(timer);
   }, [unverified, connectivity]);
+
+  useEffect(() => {
+    void initializeOfflineSync().then(() => {
+      if (connectivity === 'online') void syncPendingAttendance();
+    });
+  }, [connectivity, session?.me?.user.id]);
 
   if (!session && status === 'checking') return <CheckingSignIn />;
   // Remember where a deep link was going, so sign-in can return there.
@@ -77,6 +84,7 @@ export default function TabsLayout() {
           }}
         />
       ))}
+      <Tabs.Screen name="site-tools" options={{ href: null }} />
     </Tabs>
   );
 }

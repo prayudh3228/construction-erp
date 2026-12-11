@@ -2,8 +2,7 @@ import { createStore, useStore } from '@/lib/store';
 import { type Connectivity } from './network';
 
 /**
- * What the sync queue reports. PLACEHOLDER: the real offline queue (SQLite, no duplicates,
- * conflict handling) arrives in Phase 28 and will drive this same shape.
+ * Live status for the SQLite attendance queue and network sync.
  */
 export interface SyncStatus {
   /** Records saved on the phone and not yet accepted by the server. */

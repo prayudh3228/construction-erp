@@ -6,6 +6,9 @@ import {
   PO_DUE_SOON_MAX_DAYS,
   PO_SHORT_TEXT_MAX,
   PO_TERMS_MAX,
+  PO_GST_BUDGET_RULES,
+  PO_GST_BUDGET_RULE_LABELS,
+  type PoGstBudgetRule,
   type GstRateVersionView,
   type OverBudgetRule,
   type PurchaseSettingsView,
@@ -18,16 +21,19 @@ import {
   RFQ_MIN_QUOTES_MAX,
   type RfqGstRule,
 } from '@erp/shared';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { IndianDate } from '@/components/format';
 import { ErrorState, LoadingState } from '@/components/states';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
+import { Input, NativeSelect } from '@/components/ui/input';
 import { toast } from '@/components/ui/toaster';
 import { usePurchaseSettings, useSavePurchaseSettings } from '@/data/indents';
 import { useGstRates, useSaveGstRates } from '@/data/purchase-orders';
+import { useAdminMaterials, useSaveMaterial } from '@/data/materials';
+import { useHireSettings, useSaveHireSettings } from '@/data/hire';
+import { useAccountsSettings, useSaveAccountsSettings } from '@/data/accounts';
 import { showInstant } from '../documents/common';
 import { percentToBp, poRuleHelp } from '../purchase-orders/common';
 import { ConfirmDialog, Textarea } from '../projects/common';
@@ -51,7 +57,321 @@ export function PurchaseSettingsTab({ canEdit }: { canEdit: boolean }) {
       <PurchaseSettingsForm settings={query.data} canEdit={canEdit} />
       <PurchaseOrderSettingsForm settings={query.data} canEdit={canEdit} />
       <GstRatesSection canEdit={canEdit} />
+      <MaterialsSettingsSection canEdit={canEdit} />
+      <HireDefaultsSection canEdit={canEdit} />
+      <AccountsPaymentMethodsSection canEdit={canEdit} />
     </div>
+  );
+}
+
+function AccountsPaymentMethodsSection({ canEdit }: { canEdit: boolean }) {
+  const query = useAccountsSettings();
+  const save = useSaveAccountsSettings();
+  const [methods, setMethods] = useState<{ key: string; label: string }[]>([]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable payment methods from saved settings
+    if (query.data) setMethods(query.data.paymentMethods);
+  }, [query.data]);
+  if (query.isPending) return <LoadingState label="Loading payment method settings…" />;
+  if (query.isError)
+    return (
+      <ErrorState
+        title="Could not load payment method settings"
+        description="Try again in a moment."
+        onRetry={() => void query.refetch()}
+      />
+    );
+  return (
+    <form
+      className="max-w-3xl space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate(
+          { paymentMethods: methods },
+          { onSuccess: () => toast.success('Payment methods saved.') },
+        );
+      }}
+    >
+      <div>
+        <h2 className="text-lg font-semibold">Payment methods</h2>
+        <p className="text-sm text-muted-foreground">
+          Admin manages the demo voucher method list. Existing payment records retain the method
+          name they were saved with.
+        </p>
+      </div>
+      <div className="space-y-2">
+        {methods.map((method, index) => (
+          <div className="grid gap-2 sm:grid-cols-[1fr_2fr_auto]" key={`${method.key}-${index}`}>
+            <label className="space-y-1 text-sm">
+              Internal key
+              <Input
+                required
+                maxLength={40}
+                pattern="[a-z][a-z0-9_]{0,39}"
+                disabled={!canEdit}
+                value={method.key}
+                onChange={(e) =>
+                  setMethods((rows) =>
+                    rows.map((x, i) => (i === index ? { ...x, key: e.target.value } : x)),
+                  )
+                }
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Display name
+              <Input
+                required
+                maxLength={60}
+                disabled={!canEdit}
+                value={method.label}
+                onChange={(e) =>
+                  setMethods((rows) =>
+                    rows.map((x, i) => (i === index ? { ...x, label: e.target.value } : x)),
+                  )
+                }
+              />
+            </label>
+            <div className="self-end">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!canEdit || methods.length <= 1}
+                onClick={() => setMethods((rows) => rows.filter((_, i) => i !== index))}
+              >
+                Remove
+              </Button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!canEdit || methods.length >= 20}
+          onClick={() =>
+            setMethods((rows) => [...rows, { key: `method_${rows.length + 1}`, label: '' }])
+          }
+        >
+          Add payment method
+        </Button>
+        <Button type="submit" loading={save.isPending} disabled={!canEdit}>
+          Save payment methods
+        </Button>
+      </div>
+      <ErrorList error={save.error} />
+      <p className="text-sm text-muted-foreground">
+        {query.data.updatedAt
+          ? `Last changed by ${query.data.updatedByName ?? 'unknown'} on ${showInstant(query.data.updatedAt)}.`
+          : 'Starting demo defaults; not changed yet.'}
+      </p>
+    </form>
+  );
+}
+
+function HireDefaultsSection({ canEdit }: { canEdit: boolean }) {
+  const query = useHireSettings();
+  const save = useSaveHireSettings();
+  const [defaultTerms, setDefaultTerms] = useState('');
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate editable agreement terms from saved settings
+    if (query.data) setDefaultTerms(query.data.defaultTerms);
+  }, [query.data]);
+  if (query.isPending) return <LoadingState label="Loading hire defaults…" />;
+  if (query.isError)
+    return (
+      <ErrorState
+        title="Could not load hire defaults"
+        description="Try again in a moment."
+        onRetry={() => void query.refetch()}
+      />
+    );
+  return (
+    <form
+      className="max-w-3xl space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate({ defaultTerms }, { onSuccess: () => toast.success('Hire defaults saved.') });
+      }}
+    >
+      <div>
+        <h2 className="text-lg font-semibold">Hired items</h2>
+        <p className="text-sm text-muted-foreground">
+          Demo terms copied onto new hire agreements. Admin can update the default; each draft
+          remains editable before submission.
+        </p>
+      </div>
+      <label className="block space-y-1 text-sm">
+        Default hire terms
+        <Textarea
+          value={defaultTerms}
+          maxLength={2000}
+          disabled={!canEdit}
+          onChange={(e) => setDefaultTerms(e.target.value)}
+        />
+      </label>
+      <ErrorList error={save.error} />
+      <Button type="submit" loading={save.isPending} disabled={!canEdit}>
+        Save hire defaults
+      </Button>
+      <p className="text-sm text-muted-foreground">
+        {query.data.updatedAt
+          ? `Last changed by ${query.data.updatedByName ?? 'unknown'} on ${showInstant(query.data.updatedAt)}.`
+          : 'Starting demo default; not changed yet.'}
+      </p>
+    </form>
+  );
+}
+
+function MaterialsSettingsSection({ canEdit }: { canEdit: boolean }) {
+  const materials = useAdminMaterials();
+  const save = useSaveMaterial();
+  const [id, setId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [unit, setUnit] = useState('');
+  const [category, setCategory] = useState('');
+  const reset = () => {
+    setId(null);
+    setName('');
+    setUnit('');
+    setCategory('');
+    save.reset();
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    save.mutate(
+      { ...(id ? { id } : {}), name, unit, category },
+      {
+        onSuccess: () => {
+          toast.success(id ? 'Material updated.' : 'Material added.');
+          reset();
+        },
+      },
+    );
+  };
+  return (
+    <section className="max-w-3xl space-y-4" aria-labelledby="materials-settings-title">
+      <div>
+        <h2 id="materials-settings-title" className="text-lg font-semibold">
+          Demo materials
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Edit the suggested item names, units and categories used by indent forms. Replace these
+          demo entries with the company list when available.
+        </p>
+      </div>
+      {materials.isPending ? (
+        <LoadingState label="Loading materials…" />
+      ) : materials.isError ? (
+        <ErrorState
+          title="Could not load materials"
+          description="Try again in a moment."
+          onRetry={() => void materials.refetch()}
+        />
+      ) : (
+        <>
+          <form
+            className="grid gap-3 rounded-md border border-border p-4 sm:grid-cols-4"
+            onSubmit={submit}
+          >
+            <label className="space-y-1 text-sm">
+              Name
+              <Input
+                required
+                maxLength={300}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                disabled={!canEdit}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Unit
+              <Input
+                required
+                maxLength={20}
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                disabled={!canEdit}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Category
+              <Input
+                required
+                maxLength={80}
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                disabled={!canEdit}
+              />
+            </label>
+            <div className="flex items-end gap-2">
+              <Button type="submit" loading={save.isPending} disabled={!canEdit}>
+                {id ? 'Save changes' : 'Add material'}
+              </Button>
+              {id && (
+                <Button type="button" variant="secondary" onClick={reset}>
+                  Cancel
+                </Button>
+              )}
+            </div>
+            {save.error && (
+              <p className="sm:col-span-4 text-sm text-danger" role="alert">
+                Could not save the material. Check that its name is unique.
+              </p>
+            )}
+          </form>
+          <div className="divide-y divide-border rounded-md border border-border">
+            {materials.data.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm"
+              >
+                <div>
+                  <span className="font-medium">{item.name}</span>
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · {item.unit} · {item.category}
+                    {item.active ? '' : ' · inactive'}
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!canEdit}
+                    onClick={() => {
+                      setId(item.id);
+                      setName(item.name);
+                      setUnit(item.unit);
+                      setCategory(item.category);
+                      save.reset();
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={!canEdit || save.isPending}
+                    onClick={() =>
+                      save.mutate({
+                        id: item.id,
+                        name: item.name,
+                        unit: item.unit,
+                        category: item.category,
+                        active: !item.active,
+                      })
+                    }
+                  >
+                    {item.active ? 'Deactivate' : 'Reactivate'}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -230,6 +550,7 @@ function PurchaseOrderSettingsForm({
   canEdit: boolean;
 }) {
   const [rule, setRule] = useState<OverBudgetRule>(settings.poOverBudget);
+  const [gstBudgetRule, setGstBudgetRule] = useState<PoGstBudgetRule>(settings.poGstInBudget);
   const [dueSoon, setDueSoon] = useState(String(settings.poDueSoonDays));
   const [terms, setTerms] = useState(settings.poTerms);
   const [tried, setTried] = useState(false);
@@ -249,7 +570,12 @@ function PurchaseOrderSettingsForm({
     setTried(true);
     if (problems.dueSoon || problems.terms || days === null) return;
     save.mutate(
-      { poOverBudget: rule, poDueSoonDays: days, poTerms: terms.trim() },
+      {
+        poOverBudget: rule,
+        poGstInBudget: gstBudgetRule,
+        poDueSoonDays: days,
+        poTerms: terms.trim(),
+      },
       { onSuccess: () => toast.success('Purchase order settings saved.') },
     );
   };
@@ -264,8 +590,8 @@ function PurchaseOrderSettingsForm({
     >
       <h2 className="text-base font-semibold">Purchase orders</h2>
       <p className="text-sm text-muted-foreground">
-        What happens when a purchase order is over budget, when an approved or sent order counts as
-        due soon, and the terms printed on every new order.
+        What happens when a purchase order is over budget, whether GST counts in the budget check,
+        when an order counts as due soon, and the terms printed on every new order.
       </p>
       <fieldset className="space-y-3" disabled={!canEdit}>
         <RuleChoices
@@ -280,6 +606,24 @@ function PurchaseOrderSettingsForm({
         />
       </fieldset>
       <fieldset className="space-y-4" disabled={!canEdit}>
+        <FormField
+          label="GST in the purchase order budget check"
+          hint="Demo default includes GST for Development projects. GST uses the dated rate list in Purchase settings."
+        >
+          <NativeSelect
+            value={gstBudgetRule}
+            onChange={(e) => {
+              touched();
+              setGstBudgetRule(e.target.value as PoGstBudgetRule);
+            }}
+          >
+            {PO_GST_BUDGET_RULES.map((value) => (
+              <option key={value} value={value}>
+                {PO_GST_BUDGET_RULE_LABELS[value]}
+              </option>
+            ))}
+          </NativeSelect>
+        </FormField>
         <FormField
           label="Due soon (days before delivery)"
           hint={`An approved or sent order shows "Due soon" this many days before its expected delivery. 0 to ${PO_DUE_SOON_MAX_DAYS}.`}

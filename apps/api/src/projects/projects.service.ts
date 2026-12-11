@@ -349,6 +349,17 @@ export class ProjectsService {
       if (problem) {
         throw apiError(HttpStatus.CONFLICT, PROJECT_ERROR_CODES.statusChangeRefused, problem);
       }
+      // Phase 32: completion also needs an approved closeout (checked after the basic rules).
+      if (req.status === 'completed') {
+        const closeout = await tx.projectClosure.findUnique({ where: { projectId: id } });
+        if (closeout?.status !== 'APPROVED') {
+          throw apiError(
+            HttpStatus.CONFLICT,
+            'PROJECT_CLOSURE_REQUIRED',
+            'An approved project closeout checklist is required before completion.',
+          );
+        }
+      }
       const from = before.status;
       const to = req.status;
       let actualStart = before.actualStart;

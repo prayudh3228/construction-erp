@@ -105,6 +105,15 @@ export const DEFAULT_PO_DUE_SOON_DAYS = 3;
 export const PO_DUE_SOON_MAX_DAYS = 60;
 export const PO_TERMS_MAX = 4000;
 
+export const PO_GST_BUDGET_RULES = ['by_project_type', 'always', 'never'] as const;
+export const poGstBudgetRuleSchema = z.enum(PO_GST_BUDGET_RULES);
+export type PoGstBudgetRule = z.infer<typeof poGstBudgetRuleSchema>;
+export const PO_GST_BUDGET_RULE_LABELS: Record<PoGstBudgetRule, string> = {
+  by_project_type: 'Include GST on Development projects only',
+  always: 'Include GST on every project',
+  never: 'Exclude GST on every project',
+};
+
 export const purchaseSettingsSchema = z.object({
   indentOverBudget: overBudgetRuleSchema,
   /** Phase 11: whether GST counts in an RFQ's landed cost. */
@@ -117,6 +126,8 @@ export const purchaseSettingsSchema = z.object({
     .max(RFQ_MIN_QUOTES_MAX, `Use at most ${RFQ_MIN_QUOTES_MAX}.`),
   /** Phase 12: what happens to a purchase order over budget (same choices as indents). */
   poOverBudget: overBudgetRuleSchema,
+  /** Phase 12: whether PO GST forms part of the budget commitment. */
+  poGstInBudget: poGstBudgetRuleSchema,
   /** Phase 12: an approved or sent order is "due soon" this many days before its delivery date. */
   poDueSoonDays: z
     .number()
@@ -133,6 +144,7 @@ export const DEFAULT_PURCHASE_SETTINGS: PurchaseSettings = {
   rfqGstInLandedCost: 'by_project_type',
   rfqMinQuotes: 3,
   poOverBudget: 'top_approver',
+  poGstInBudget: 'by_project_type',
   poDueSoonDays: DEFAULT_PO_DUE_SOON_DAYS,
   poTerms: DEFAULT_PO_TERMS,
 };

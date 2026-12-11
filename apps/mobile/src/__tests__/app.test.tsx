@@ -91,7 +91,7 @@ describe('tabs', () => {
     await renderApp('/');
     await screen.findByText('Hello, Demo');
     for (const [tab, heading, path] of [
-      ['Capture', 'Take a photo first, add details after', '/capture'],
+      ['Capture', 'Take a site photo', '/capture'],
       ['Sync', 'Waiting to send', '/sync'],
       ['More', 'Office departments', '/more'],
       ['Today', 'Site actions', '/'],
@@ -102,10 +102,12 @@ describe('tabs', () => {
     }
   });
 
-  it('site actions say which phase they arrive in and are marked unavailable', async () => {
+  it('Today shows the site tasks available in the current phase', async () => {
     await renderApp('/');
-    const tile = await screen.findByLabelText('Mark attendance. Coming in phase 28.');
-    expect(tile).toBeDisabled();
+    expect(await screen.findByLabelText('Receive goods')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Issue material')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Site voucher')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Progress photo')).toBeOnTheScreen();
   });
 
   it('choosing a site shows it on Today', async () => {
@@ -207,16 +209,17 @@ describe('review fixes', () => {
 
   it('Sync now is never an enabled button that does nothing', async () => {
     startDemoSession();
-    syncStore.set({ pending: 2, state: 'idle', lastSyncedAt: null });
     await renderApp('/sync');
-    expect(await screen.findByText(/Sending by hand arrives in phase 28/)).toBeOnTheScreen();
+    await screen.findAllByText('Not synced yet');
+    expect(await screen.findByText('Nothing is waiting to be sent.')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeDisabled();
   });
 
   it('after a failed sync the screen does not ask the user to retry by hand', async () => {
     startDemoSession();
-    syncStore.set({ pending: 0, state: 'error', lastSyncedAt: null });
     await renderApp('/sync');
+    await screen.findAllByText('Not synced yet');
+    syncStore.set({ pending: 0, state: 'error', lastSyncedAt: null });
     expect(
       await screen.findAllByText('The last sync failed. It will try again by itself.'),
     ).not.toHaveLength(0);
@@ -225,8 +228,9 @@ describe('review fixes', () => {
 
   it('while syncing, the button shows it is busy and says why', async () => {
     startDemoSession();
-    syncStore.set({ pending: 1, state: 'syncing', lastSyncedAt: null });
     await renderApp('/sync');
+    await screen.findAllByText('Not synced yet');
+    syncStore.set({ pending: 1, state: 'syncing', lastSyncedAt: null });
     expect(await screen.findByText('Sending now…')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Sync now' })).toBeBusy();
   });
@@ -252,7 +256,7 @@ describe('offline banner and sync status', () => {
     expect(screen.getByText('Offline')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByLabelText('Capture'));
-    await screen.findByText('Take a photo first, add details after');
+    await screen.findByText('Take a site photo');
     expect(screen.getByText(/You are offline/)).toBeOnTheScreen();
 
     await act(async () => setNetwork({ isConnected: true, isInternetReachable: true }));
@@ -267,8 +271,10 @@ describe('offline banner and sync status', () => {
   });
 
   it('the pill counts waiting items and opens the Sync screen', async () => {
-    syncStore.set({ pending: 3, state: 'idle', lastSyncedAt: null });
     await renderApp('/');
+    await screen.findByText('Hello, Demo');
+    // Let the tab layout finish loading the SQLite queue before supplying this UI fixture.
+    syncStore.set({ pending: 3, state: 'idle', lastSyncedAt: null });
     await fireEvent.press(
       await screen.findByRole('button', { name: /Sync status: 3 items waiting/ }),
     );
@@ -278,8 +284,9 @@ describe('offline banner and sync status', () => {
   });
 
   it('Sync now is unavailable offline, and explains why', async () => {
-    syncStore.set({ pending: 2, state: 'idle', lastSyncedAt: null });
     await renderApp('/sync');
+    await screen.findAllByText('Not synced yet');
+    syncStore.set({ pending: 2, state: 'idle', lastSyncedAt: null });
     await screen.findByText('Waiting to send');
     await act(async () => setNetwork({ isConnected: false }));
     expect(

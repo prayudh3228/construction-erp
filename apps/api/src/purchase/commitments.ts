@@ -1,16 +1,18 @@
-import { addQuantities, indentOpenAmount, type Paise } from '@erp/shared';
+import { addQuantities, indentOpenAmount, poLineMoney, type Paise } from '@erp/shared';
 import { type Tx } from '../common/db';
-import { type Prisma } from '../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { type PrismaService } from '../prisma/prisma.service';
+import { purchaseSettingsOf } from './purchase-settings.service';
 
 type Db = Tx | PrismaService;
 
 /**
  * What is already committed against a project's budget (Phase 12, A145):
- *   - live purchase orders: their lines' taxable amounts (GST left out);
+ *   - live purchase orders: taxable amounts on contract projects, GST-inclusive on development projects;
  *   - live indents: the estimated rate on what each line has NOT yet been ordered.
  * A purchase order is live once submitted (submitted, approved, sent, closed), and while a
- * revision of it is being drafted. Indents are live while submitted or approved.
+ * revision of it is being drafted. A closed order commits only accepted receipts. Indents are live
+ * while submitted or approved.
  */
 export const PO_LIVE_WHERE: Prisma.PurchaseOrderWhereInput = {
   OR: [
@@ -30,15 +32,31 @@ export async function orderedByIndentLine(
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (indentLineIds.length === 0) return out;
-  const rows = await db.purchaseOrderLine.groupBy({
-    by: ['indentLineId'],
+  const rows = await db.purchaseOrderLine.findMany({
     where: {
       indentLineId: { in: [...indentLineIds] },
       po: { ...PO_LIVE_WHERE, ...(excludePoId ? { id: { not: excludePoId } } : {}) },
     },
-    _sum: { quantity: true },
+    include: {
+      po: { select: { status: true } },
+      goodsReceiptLines: {
+        where: { receipt: { status: 'POSTED' } },
+        select: { acceptedQty: true },
+      },
+    },
   });
-  for (const r of rows) if (r.indentLineId) out.set(r.indentLineId, qty(r._sum.quantity));
+  for (const row of rows) {
+    if (!row.indentLineId) continue;
+    const quantity =
+      row.po.status === 'CLOSED'
+        ? row.goodsReceiptLines.reduce(
+            (total, receipt) => total.add(receipt.acceptedQty),
+            new Prisma.Decimal(0),
+          )
+        : row.quantity;
+    const next = new Prisma.Decimal(out.get(row.indentLineId) ?? '0').add(quantity);
+    out.set(row.indentLineId, next.toFixed(3));
+  }
   return out;
 }
 
@@ -58,9 +76,11 @@ export async function committedByCode(
   if (codeIds.length === 0) return out;
   const add = (code: string, amount: bigint) =>
     out.set(code, ((out.get(code) ?? 0n) + amount) as Paise);
+  const gstRule = (await purchaseSettingsOf(db)).poGstInBudget;
+  const includeGst = (projectType: 'CONTRACT' | 'DEVELOPMENT') =>
+    gstRule === 'always' || (gstRule === 'by_project_type' && projectType === 'DEVELOPMENT');
 
-  const poRows = await db.purchaseOrderLine.groupBy({
-    by: ['costCodeId'],
+  const poRows = await db.purchaseOrderLine.findMany({
     where: {
       costCodeId: { in: [...codeIds] },
       po: {
@@ -69,9 +89,37 @@ export async function committedByCode(
         ...(exclude.poId ? { id: { not: exclude.poId } } : {}),
       },
     },
-    _sum: { taxablePaise: true },
+    include: {
+      po: { select: { status: true, supplyType: true, project: { select: { type: true } } } },
+      goodsReceiptLines: {
+        where: { receipt: { status: 'POSTED' } },
+        select: { acceptedQty: true },
+      },
+    },
   });
-  for (const r of poRows) if (r.costCodeId) add(r.costCodeId, r._sum.taxablePaise ?? 0n);
+  for (const row of poRows) {
+    if (!row.costCodeId) continue;
+    let amount = row.taxablePaise ?? 0n;
+    if (row.po.status === 'CLOSED') {
+      const received = row.goodsReceiptLines
+        .reduce((total, receipt) => total.add(receipt.acceptedQty), new Prisma.Decimal(0))
+        .toFixed(3);
+      if (row.ratePaise === null) amount = 0n;
+      else {
+        const money = poLineMoney(
+          received,
+          row.ratePaise as Paise,
+          row.discountBp,
+          row.gstRateBp ?? 0,
+          row.po.supplyType === 'inter' ? 'inter' : 'intra',
+        );
+        amount = includeGst(row.po.project.type) ? money.total : money.taxable;
+      }
+    } else if (includeGst(row.po.project.type)) {
+      amount = row.totalPaise ?? 0n;
+    }
+    add(row.costCodeId, amount);
+  }
 
   const indentLines = await db.indentLine.findMany({
     where: {

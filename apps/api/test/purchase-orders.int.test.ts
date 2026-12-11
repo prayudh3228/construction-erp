@@ -133,6 +133,8 @@ interface Team {
   director: Actor;
   site: Actor;
   purchase: Actor;
+  /** Q14: a second Purchase user approves (the maker never approves their own order). */
+  approver: Actor;
 }
 
 async function team(): Promise<Team> {
@@ -141,6 +143,7 @@ async function team(): Promise<Team> {
     director: await makeUser('director'),
     site: await makeUser('site'),
     purchase: await makeUser('purchase'),
+    approver: await makeUser('purchase'),
   };
 }
 
@@ -307,10 +310,10 @@ async function act(actor: Actor, id: string, action: string, body: object, statu
     .expect(status);
 }
 
-/** Submit (with a reason, in case it is over budget) and approve as the Director. */
+/** Submit (with a reason, in case it is over budget) and approve as another Purchase user (Q14). */
 async function approve(t: Team, id: string) {
   await act(t.purchase, id, 'submit', { overBudgetReason: 'Test' }, 201);
-  return (await act(t.director, id, 'approve', {}, 201)).body;
+  return (await act(t.approver, id, 'approve', {}, 201)).body;
 }
 
 describe('drafting a purchase order', () => {
@@ -318,7 +321,7 @@ describe('drafting a purchase order', () => {
     const t = await team();
     const stores = await makeUser('stores');
     const outsider = await makeUser('purchase');
-    const p = await newProject(t.planning, [t.purchase, stores]);
+    const p = await newProject(t.planning, [t.purchase, t.approver, stores]);
     const v = await vendor();
     // 250 bags x ₹385, 2% off: taxable ₹94,325.00; CGST 9% ₹8,489.25 + SGST ₹8,489.25.
     const draft = await draftPo(t.purchase, p.id, v, [
@@ -409,7 +412,7 @@ describe('drafting a purchase order', () => {
 
   it('checks vendors, dates, blocks, cost codes, GST rates and the project state', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     const debtor = await vendor({ isCreditor: false, isDebtor: true });
     const off = await vendor({ active: false, inactiveReason: 'Closed' });
     const c = await codes('03', '03.01');
@@ -474,7 +477,7 @@ describe('drafting a purchase order', () => {
 describe('ordering from RFQ awards (Phase 11)', () => {
   it('copies awarded lines at the awarded rate for their vendor only, and keeps the award from being revoked', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.site, t.purchase]);
+    const p = await newProject(t.planning, [t.site, t.purchase, t.approver]);
     const indentId = await approvedIndent(t, p.id, [
       { code: '03.01', quantity: '100', rate: '38000' },
       { code: '03.01', quantity: '50', rate: '50000' },
@@ -611,7 +614,7 @@ describe('ordering from RFQ awards (Phase 11)', () => {
 describe('ordering against indents', () => {
   it('copies open quantities, refuses over-ordering and moves the commitment from indent to order', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.site, t.purchase]);
+    const p = await newProject(t.planning, [t.site, t.purchase, t.approver]);
     await baseline(t, p.id, { '03.01': '10000000' }); // ₹1,00,000 budget
     // Indent: 100 bags at an estimated ₹380 = ₹38,000.
     const indentId = await approvedIndent(t, p.id, [
@@ -738,9 +741,9 @@ describe('ordering against indents', () => {
 });
 
 describe('approval', () => {
-  it('numbers at submission, routes to the Director and refuses others; over budget needs a reason', async () => {
+  it('numbers at submission, routes to Purchase (Q14) and refuses the maker; over budget needs a reason', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     await baseline(t, p.id, { '03.01': '1000000' }); // ₹10,000 budget
     const v = await vendor();
     // ₹20,000 taxable: over budget.
@@ -754,19 +757,23 @@ describe('approval', () => {
     ).body;
     expect(sub).toMatchObject({ status: 'submitted', overBudget: true, poDate: '2026-12-10' });
     expect(sub.number).toMatch(/^PO\/2026-27\/\d{4}$/);
-    expect(sub.nextRoleNames).toEqual(['Director']);
+    expect(sub.nextRoleNames).toEqual(['Purchase']);
     const audit = await lastAudit('po.submitted');
     expect(audit?.details).toMatchObject({ overBudget: true, overBudgetRule: 'top_approver' });
 
-    // Purchase holds no approve permission; Planning neither.
-    await as(t.purchase)
+    // The maker never approves their own order; Planning has no approve permission.
+    const self = await as(t.purchase).post(`/purchase-orders/${draft.id}/approve`, {
+      expectedUpdatedAt: sub.updatedAt,
+    });
+    expect([403, 409]).toContain(self.status);
+    await as(t.planning)
       .post(`/purchase-orders/${draft.id}/approve`, { expectedUpdatedAt: sub.updatedAt })
       .expect(403);
-    const d = await detail(t.director, draft.id);
+    const d = await detail(t.approver, draft.id);
     expect(d.approval).toMatchObject({
       mayApprove: true,
       mayDecide: true,
-      steps: [{ roleNames: ['Director'] }],
+      steps: [{ roleNames: ['Purchase'] }],
     });
     expect(d.budgetAtSubmit.overBudget).toBe(true);
     // No edits while submitted.
@@ -775,7 +782,7 @@ describe('approval', () => {
       .expect(409);
 
     // Return keeps the number; resubmit and approve.
-    const returned = (await act(t.director, draft.id, 'return', { reason: 'Check the rate' }, 201))
+    const returned = (await act(t.approver, draft.id, 'return', { reason: 'Check the rate' }, 201))
       .body;
     expect(returned).toMatchObject({
       status: 'draft',
@@ -786,7 +793,7 @@ describe('approval', () => {
       await act(t.purchase, draft.id, 'submit', { overBudgetReason: 'Confirmed' }, 201)
     ).body;
     expect(again.number).toBe(sub.number);
-    const approved = (await act(t.director, draft.id, 'approve', { note: 'OK' }, 201)).body;
+    const approved = (await act(t.approver, draft.id, 'approve', { note: 'OK' }, 201)).body;
     expect(approved.status).toBe('approved');
     expect((await lastAudit('po.approved'))?.entityId).toBe(draft.id);
   });
@@ -794,7 +801,7 @@ describe('approval', () => {
   it('follows the PO over-budget setting; block refuses; reject is final', async () => {
     const t = await team();
     const admin = await makeUser('admin');
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     await baseline(t, p.id, { '03.01': '100' });
     const v = await vendor();
     const settings = (await as(admin).get('/admin/settings/purchase').expect(200)).body;
@@ -827,7 +834,7 @@ describe('approval', () => {
 
     await prisma.purchaseSettings.update({ where: { id: 1 }, data: { poOverBudget: 'warn' } });
     await act(t.purchase, blocked.id, 'submit', { overBudgetReason: 'Please' }, 201);
-    const rejected = (await act(t.director, blocked.id, 'reject', { reason: 'Not needed' }, 201))
+    const rejected = (await act(t.approver, blocked.id, 'reject', { reason: 'Not needed' }, 201))
       .body;
     expect(rejected.status).toBe('rejected');
     await act(t.purchase, blocked.id, 'cancel', { reason: 'x' }, 409);
@@ -837,7 +844,7 @@ describe('approval', () => {
 describe('after approval', () => {
   it('sends, records acceptance, tracks delivery, reschedules and closes', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     const v = await vendor();
     const draft = await draftPo(
       t.purchase,
@@ -928,7 +935,7 @@ describe('after approval', () => {
 
   it('revises an approved order: snapshot, same number, still committed, no rejection, approved again', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     await baseline(t, p.id, { '03.01': '10000000' });
     const v = await vendor();
     const draft = await draftPo(t.purchase, p.id, v, [
@@ -966,9 +973,9 @@ describe('after approval', () => {
       })
       .expect(200);
     await act(t.purchase, draft.id, 'submit', {}, 201);
-    const noReject = await act(t.director, draft.id, 'reject', { reason: 'No' }, 409);
+    const noReject = await act(t.approver, draft.id, 'reject', { reason: 'No' }, 409);
     expect(noReject.body.message).toMatch(/revision cannot be rejected/);
-    const again = (await act(t.director, draft.id, 'approve', {}, 201)).body;
+    const again = (await act(t.approver, draft.id, 'approve', {}, 201)).body;
     expect(again).toMatchObject({ status: 'approved', revision: 1, total: '1200000' });
     d = await detail(t.purchase, draft.id);
     expect(d.can.issue).toBe(true);
@@ -976,7 +983,7 @@ describe('after approval', () => {
 
   it('lists with filters and exports one row per line', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     const v = await vendor();
     const a = await draftPo(t.purchase, p.id, v, [
       { code: '03.01', quantity: '2', rate: '1000' },
@@ -1039,7 +1046,7 @@ describe('GST rate list', () => {
 describe('database guards and party merge', () => {
   it('keeps approved orders still, lines only in drafts, and lets a merge move the vendor', async () => {
     const t = await team();
-    const p = await newProject(t.planning, [t.purchase]);
+    const p = await newProject(t.planning, [t.purchase, t.approver]);
     const v = await vendor();
     const draft = await draftPo(t.purchase, p.id, v, [
       { code: '03.01', quantity: '1', rate: '1000' },

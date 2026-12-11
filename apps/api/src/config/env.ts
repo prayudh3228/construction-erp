@@ -2,6 +2,11 @@ import { z } from 'zod';
 
 /** "true"/"false" (also 1/0) from the environment, as a boolean. */
 const booleanFlag = z.enum(['true', 'false', '1', '0']).transform((v) => v === 'true' || v === '1');
+const optionalString = z.preprocess(
+  (v) => (v === '' ? undefined : v),
+  z.string().min(1).optional(),
+);
+const optionalUrl = z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional());
 
 /** The published demo key (.env.example, Docker Compose, CI). Refused in production. */
 export const DEMO_ENCRYPTION_KEY = 'MIBS9Ln91jpbLoWadi1S/81K/i8T+NFmcT3wZmRaQg4=';
@@ -78,10 +83,51 @@ export const envSchema = z
      * are taken from the API's working folder. An S3-compatible store can replace it later.
      */
     DOCUMENT_STORAGE_DIR: z.string().min(1).default('./storage/documents'),
+    DOCUMENT_STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+    DOCUMENT_S3_ENDPOINT: optionalUrl,
+    DOCUMENT_S3_BUCKET: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(1).max(255).optional(),
+    ),
+    DOCUMENT_S3_REGION: z.string().min(1).default('us-east-1'),
+    DOCUMENT_S3_ACCESS_KEY: optionalString,
+    DOCUMENT_S3_SECRET_KEY: optionalString,
+    FILE_SCAN_HOST: optionalString,
+    FILE_SCAN_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+    FILE_SCAN_REQUIRED: booleanFlag.default(false),
     /** Hard ceiling for one upload (MB); the Documents setting may only lower it. */
     DOCUMENT_MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(100).default(100),
   })
   .superRefine((env, ctx) => {
+    if (env.DOCUMENT_STORAGE_DRIVER === 's3') {
+      for (const key of [
+        'DOCUMENT_S3_ENDPOINT',
+        'DOCUMENT_S3_BUCKET',
+        'DOCUMENT_S3_ACCESS_KEY',
+        'DOCUMENT_S3_SECRET_KEY',
+      ] as const) {
+        if (!env[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: 'Required when DOCUMENT_STORAGE_DRIVER=s3',
+          });
+      }
+    }
+    if (env.FILE_SCAN_REQUIRED && !env.FILE_SCAN_HOST) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FILE_SCAN_HOST'],
+        message: 'A scanner host is required when malware scanning is enabled',
+      });
+    }
+    if (env.NODE_ENV === 'production' && !env.FILE_SCAN_REQUIRED) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FILE_SCAN_REQUIRED'],
+        message: 'Malware scanning must be required in production',
+      });
+    }
     if (env.NODE_ENV === 'production' && env.AUTH_DEMO_LOGIN) {
       ctx.addIssue({
         code: 'custom',

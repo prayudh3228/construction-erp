@@ -44,7 +44,7 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | **Planning**                 |       |          |         |        |          |        |          |                |                 |       |       |
 | Project master               | V     | VCEAX    | V       | V      | V        | V      | VCEX     | VCEX           | VCEX            | V     | V     |
 | Cost codes                   |       | VAX      | V       | V      | V        | V      | VCEDX    | VCEDX          | VCEDX           | V     |       |
-| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     | V     |
+| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | VC    | V     |
 | Estimates and budget         |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           |       |       |
 | Tender pricing ★             |       | VAX      |         |        |          |        | VCEX     | VCEX           | VCEX            |       |       |
 | Schedule                     |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     |       |
@@ -55,11 +55,11 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | Indents                      |       | VAX      |         |        | VCEDX    | VC     | VA       | VA             | VA              | VC    |       |
 | RFQs and quotes              |       | VAX      |         |        | VCEADX   |        |          |                |                 |       |       |
 | RFQ awards not to the lowest |       | VA       |         |        |          |        |          |                |                 |       |       |
-| Purchase orders              |       | VAX      | VX      |        | VCEDX    | V      |          |                |                 |       |       |
+| Purchase orders              |       | VAX      | VX      |        | VCEADX   | V      |          |                |                 |       |       |
 | **Stores and inventory**     |       |          |         |        |          |        |          |                |                 |       |       |
 | Stock                        |       | VAX      | VX      |        | V        | VCEDX  |          |                | V               | VCE   |       |
 | **Equipment and hire**       |       |          |         |        |          |        |          |                |                 |       |       |
-| Hired items                  |       | VAX      | VX      |        |          | VCEDX  |          |                | V               | VC    |       |
+| Hired items                  |       | VAX      | VX      |        |          | VCEADX |          |                | V               | VC    |       |
 | **Accounts and finance**     |       |          |         |        |          |        |          |                |                 |       |       |
 | Party master                 |       | VAX      | VCEDX   |        | VCEX     |        |          |                |                 |       |       |
 | Vendor bank details ★        |       | VX       | VCEX    |        |          |        |          |                |                 |       |       |

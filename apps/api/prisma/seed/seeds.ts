@@ -14,6 +14,13 @@ import { demoPartiesSeed } from './demo-parties';
 import { demoProjectMasterSeed } from './demo-project-master';
 import { demoProjectsSeed } from './demo-projects';
 import { demoUsersSeed } from './demo-users';
+import { demoStockSeed } from './demo-stock';
+import { demoStockReceiptSeed } from './demo-stock-receipt';
+import { demoStockMovementsSeed } from './demo-stock-movements';
+import { demoBillsPaymentsSeed } from './demo-bills-payments';
+import { demoHrSeed } from './demo-hr';
+import { demoSalesSeed } from './demo-sales';
+import { demoPurchaseManagerSeed } from './demo-purchase-manager';
 
 /**
  * A seed adds FAKE demo data only. Never put real names, PANs, GSTINs or bank details here.
@@ -52,4 +59,11 @@ export const seeds: Seed[] = [
   demoRfqsSeed(),
   demoRfqDirectorSeed(),
   demoPurchaseOrdersSeed(),
+  demoStockSeed(),
+  demoStockReceiptSeed(),
+  demoStockMovementsSeed(),
+  demoBillsPaymentsSeed(),
+  demoHrSeed(),
+  demoSalesSeed(),
+  demoPurchaseManagerSeed(),
 ];

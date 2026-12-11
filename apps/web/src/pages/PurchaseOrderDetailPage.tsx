@@ -202,7 +202,11 @@ export function PurchaseOrderDetailPage() {
 
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <Fact label="Total">
-          <Money value={paiseOf(po.total)} className="font-semibold" />
+          {po.total === null ? (
+            <span className="text-muted-foreground">Rates hidden for Stores</span>
+          ) : (
+            <Money value={paiseOf(po.total)} className="font-semibold" />
+          )}
         </Fact>
         <Fact label="Expected delivery">
           <IndianDate value={po.expectedDelivery} />
@@ -367,18 +371,24 @@ export function PurchaseOrderDetailPage() {
             </p>
           </div>
         )}
-        <dl className="space-y-1 text-sm">
-          <TotalRow label="Taxable amount" value={po.taxable} />
-          {within ? (
-            <>
-              <TotalRow label="CGST" value={po.cgst} />
-              <TotalRow label="SGST" value={po.sgst} />
-            </>
-          ) : (
-            <TotalRow label="IGST" value={po.igst} />
-          )}
-          <TotalRow label="Total" value={po.total} strong />
-        </dl>
+        {po.taxable !== null ? (
+          <dl className="space-y-1 text-sm">
+            <TotalRow label="Taxable amount" value={po.taxable} />
+            {within ? (
+              <>
+                <TotalRow label="CGST" value={po.cgst} />
+                <TotalRow label="SGST" value={po.sgst} />
+              </>
+            ) : (
+              <TotalRow label="IGST" value={po.igst} />
+            )}
+            <TotalRow label="Total" value={po.total} strong />
+          </dl>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Purchase order rates are restricted to Purchase and Finance.
+          </p>
+        )}
       </section>
 
       <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
@@ -474,15 +484,21 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function TotalRow({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
+function TotalRow({
+  label,
+  value,
+  strong,
+}: {
+  label: string;
+  value: string | null;
+  strong?: boolean;
+}) {
   return (
     <div
       className={`flex justify-between gap-4 ${strong ? 'border-t border-border pt-1 font-semibold' : ''}`}
     >
       <dt className={strong ? '' : 'text-muted-foreground'}>{label}</dt>
-      <dd>
-        <Money value={paiseOf(value)} />
-      </dd>
+      <dd>{value === null ? '—' : <Money value={paiseOf(value)} />}</dd>
     </div>
   );
 }

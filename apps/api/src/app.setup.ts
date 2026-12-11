@@ -11,9 +11,26 @@ import { type Env } from './config/env';
 
 export const API_PREFIX = 'api';
 
+/**
+ * Safety net: money crosses the API as paise strings. Most services convert with toString();
+ * any bigint that still reaches the JSON writer is sent the same way instead of failing with 500.
+ */
+function serializeBigIntAsString(): void {
+  const proto = BigInt.prototype as unknown as { toJSON?: () => string };
+  if (typeof proto.toJSON === 'function') return;
+  Object.defineProperty(BigInt.prototype, 'toJSON', {
+    value(this: bigint) {
+      return this.toString();
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+
 /** Shared app wiring used by main.ts, the OpenAPI script and the tests, so they never drift. */
 export function configureApp(app: INestApplication): void {
   const env = app.get<Env>(ENV);
+  serializeBigIntAsString();
   app.setGlobalPrefix(API_PREFIX);
   if (env.TRUST_PROXY) (app as NestExpressApplication).set('trust proxy', 1);
   // A party import file (up to 500 rows read in the browser) may be bigger than other requests.

@@ -51,7 +51,7 @@ const plus = (iso: string, days: number) =>
 
 /**
  * Purchase starts an order on PRJ-001 to a demo vendor, copies an open line of an approved
- * indent, submits it; the Director approves; Purchase sends it to the vendor and opens the
+ * indent, submits it; the Purchase manager approves (Q14); Purchase sends it to the vendor and opens the
  * printable order. Against the real API.
  */
 test.describe.serial('purchase orders against the real API', () => {
@@ -98,13 +98,15 @@ test.describe.serial('purchase orders against the real API', () => {
     await purchase.context().close();
   });
 
-  test('the Director approves and Purchase sends it and prints it', async ({ browser }) => {
-    const director = await demoPage(browser, 'demo.director', 'Demo Director');
-    await director.goto(poUrl);
-    await director.getByRole('button', { name: 'Approve', exact: true }).click();
-    await director.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
-    await expect(director.getByText('Approved, not sent').first()).toBeVisible(SLOW);
-    await director.context().close();
+  test('the Purchase manager approves (Q14) and Purchase sends it and prints it', async ({
+    browser,
+  }) => {
+    const manager = await demoPage(browser, 'demo.purchasemgr', 'Demo Purchase Manager');
+    await manager.goto(poUrl);
+    await manager.getByRole('button', { name: 'Approve', exact: true }).click();
+    await manager.getByRole('dialog').getByRole('button', { name: 'Approve' }).click();
+    await expect(manager.getByText('Approved, not sent').first()).toBeVisible(SLOW);
+    await manager.context().close();
 
     const purchase = await demoPage(browser, 'demo.purchase', 'Demo Purchase');
     await purchase.goto(poUrl);

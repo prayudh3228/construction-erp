@@ -166,7 +166,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     grants: parse({
       indents: 'vcedx',
       rfqs: 'vceadx',
-      purchase_orders: 'vcedx',
+      purchase_orders: 'vceadx',
       parties: 'vcex',
       projects: 'v',
       cost_codes: 'v',
@@ -181,7 +181,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     requiresMfa: false,
     grants: parse({
       stock: 'vcedx',
-      hire: 'vcedx',
+      hire: 'vceadx',
       indents: 'vc',
       purchase_orders: 'v',
       projects: 'v',
@@ -234,7 +234,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       quality: 'vce',
       safety: 'vce',
       schedule: 'v',
-      documents: 'v',
+      documents: 'vc',
       projects: 'v',
       cost_codes: 'v',
     }),

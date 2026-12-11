@@ -9,6 +9,7 @@ import { resetFakeBranding } from './test/fake-branding';
 import { resetFakeDocuments } from './test/fake-documents';
 import { resetFakeEstimates } from './test/fake-estimates';
 import { resetFakeIndents } from './test/fake-indents';
+import { resetFakeMaterials } from './test/fake-materials';
 import { resetFakeRfqs } from './test/fake-rfqs';
 import { resetFakeIntakes } from './test/fake-intakes';
 import { resetFakeParties } from './test/fake-parties';
@@ -59,6 +60,7 @@ beforeEach(() => {
   resetFakeEstimates();
   resetFakeSchedule();
   resetFakeIndents();
+  resetFakeMaterials();
   resetFakeRfqs();
   resetFakePurchaseOrders();
   resetApiActivity();
@@ -73,3 +75,10 @@ afterEach(() => {
   window.sessionStorage.clear();
   setProjectsSource(demoProjectsSource);
 });
+
+// pdfjs-dist (Phase 18) pulls in @napi-rs/canvas, which jsdom then uses for <canvas>. axe-core's
+// icon-ligature check draws text on a canvas when one works, and without real fonts it misreads
+// ordinary labels (label-content-name-mismatch). Keep the canvas-less behaviour these tests were
+// written against; no unit test draws on a canvas.
+HTMLCanvasElement.prototype.getContext = (() =>
+  null) as typeof HTMLCanvasElement.prototype.getContext;

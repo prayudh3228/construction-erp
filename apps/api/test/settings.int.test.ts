@@ -1,5 +1,5 @@
 import { type INestApplication } from '@nestjs/common';
-import { type Paise } from '@erp/shared';
+import { APPROVAL_SUBJECTS, type Paise } from '@erp/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { type Authenticated, AuthService } from '../src/auth/auth.service';
@@ -142,12 +142,8 @@ const PROFILE = {
 
 describe('defaults from the migration', () => {
   it('has a numbering series for every document type and the starting approval limits', async () => {
-    const {
-      DOCUMENT_TYPES,
-      APPROVAL_SUBJECTS,
-      DEFAULT_APPROVAL_POLICIES,
-      DEFAULT_APPROVAL_EFFECTIVE_FROM,
-    } = await import('@erp/shared');
+    const { DOCUMENT_TYPES, DEFAULT_APPROVAL_POLICIES, DEFAULT_APPROVAL_EFFECTIVE_FROM } =
+      await import('@erp/shared');
     const series = await prisma.numberSeries.findMany();
     for (const d of DOCUMENT_TYPES) {
       expect(
@@ -502,7 +498,7 @@ describe('approval limits', () => {
   it('lists every kind of document with its starting limits and the roles that may approve', async () => {
     const admin = await makeUser('admin');
     const list = (await as(admin).get('/admin/approval-rules').expect(200)).body;
-    expect(list).toHaveLength(8);
+    expect(list).toHaveLength(APPROVAL_SUBJECTS.length);
     const payment = list.find((s: { key: string }) => s.key === 'payment');
     expect(payment.approverRoles.map((r: { key: string }) => r.key).sort()).toEqual([
       'director',

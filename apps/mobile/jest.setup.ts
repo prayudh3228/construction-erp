@@ -14,6 +14,14 @@ jest.mock('@react-native-community/netinfo', () => {
   return { __esModule: true, ...mock };
 });
 
+// Expo SQLite's native binding is unavailable in Jest. Keep the offline queue in a small,
+// per-test in-memory database instead of constructing its native NativeDatabase class.
+jest.mock('expo-sqlite', () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mock = require('./src/test/sqlite-mock');
+  return { __esModule: true, ...mock };
+});
+
 // No Keychain/Keystore in Jest: each test gets an empty in-memory secure store.
 beforeEach(() => {
   setSecureStorage(createMemoryStorage());
@@ -29,6 +37,8 @@ afterEach(() => {
   setAuthClient(httpAuthClient);
   currentSiteStore.set(null);
   syncStore.set({ pending: 0, state: 'idle', lastSyncedAt: null });
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('./src/test/sqlite-mock').resetSQLiteMock();
   setProjectsSource(demoProjectsSource);
   resetNetwork();
   delete process.env.EXPO_PUBLIC_DEMO_MODE;

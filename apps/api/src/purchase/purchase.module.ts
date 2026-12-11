@@ -35,6 +35,6 @@ import { RfqsService } from './rfqs.service';
     PurchaseOrdersService,
     GstRatesService,
   ],
-  exports: [IndentsService, RfqsService, PurchaseOrdersService],
+  exports: [IndentsService, RfqsService, PurchaseOrdersService, GstRatesService],
 })
 export class PurchaseModule {}
