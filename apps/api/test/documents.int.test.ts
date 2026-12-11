@@ -339,9 +339,12 @@ describe('project intake', () => {
       .expect(201);
     expect(reopened.body).toMatchObject({ status: 'open', decidedByName: null });
 
-    // Site may look, not record.
+    // Site may look. Sales (documents view only) may look, not record. Since Phase 29 Site holds
+    // documents create for phone photo uploads (A170).
     await as(site).get('/intakes').expect(200);
-    await as(site)
+    const sales = await makeUser('sales');
+    await as(sales).get('/intakes').expect(200);
+    await as(sales)
       .post('/intakes', { ...INTAKE, title: `${TITLE}nope` })
       .expect(403);
     // Future dates and bad amounts are refused.
@@ -488,12 +491,13 @@ describe('project documents', () => {
     await as(other)
       .upload(`/documents?projectId=${p.id}&folderId=${p.folder('Drawings')}&fileName=b.pdf`, PDF)
       .expect(404);
-    // Site (documents view only) on an assigned project: may look and download, not upload.
+    // Site on an assigned project: may look, download and (since Phase 29, A170) upload photos,
+    // but not delete or see deleted files.
     await prisma.projectAssignment.create({ data: { userId: site.id, projectId: p.id } });
     await as(site).get(`/documents/${up.body.id}/download`).expect(200);
     await as(site)
       .upload(`/documents?projectId=${p.id}&folderId=${p.folder('Drawings')}&fileName=b.pdf`, PDF)
-      .expect(403);
+      .expect(201);
     await as(site).delete(`/documents/${up.body.id}`).expect(403);
     await as(site).get(`/documents?projectId=${p.id}&deleted=true`).expect(403);
     // Without a session the upload body is never read.

@@ -16,6 +16,8 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   { username: 'demo.finance', displayName: 'Demo Finance', role: 'finance' },
   { username: 'demo.hr', displayName: 'Demo HR', role: 'hr' },
   { username: 'demo.purchase', displayName: 'Demo Purchase', role: 'purchase' },
+  // Q14: a second Purchase user approves the orders demo.purchase raises (makers never approve).
+  { username: 'demo.purchasemgr', displayName: 'Demo Purchase Manager', role: 'purchase' },
   { username: 'demo.stores', displayName: 'Demo Stores', role: 'stores' },
   { username: 'demo.planning', displayName: 'Demo Planning', role: 'planning' },
   {
@@ -41,6 +43,7 @@ export const DEMO_PROJECT_ASSIGNMENTS: Readonly<Record<string, readonly string[]
   'demo.finance': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004', 'PRJ-005', 'PRJ-006'],
   'demo.hr': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004', 'PRJ-005', 'PRJ-006'],
   'demo.purchase': ['PRJ-001', 'PRJ-002', 'PRJ-003'],
+  'demo.purchasemgr': ['PRJ-001', 'PRJ-002', 'PRJ-003'],
   'demo.stores': ['PRJ-001', 'PRJ-003'],
   'demo.planning': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004'],
   'demo.seniorplanner': ['PRJ-001', 'PRJ-002', 'PRJ-003', 'PRJ-004'],

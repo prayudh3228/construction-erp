@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { AuthService } from '../src/auth/auth.service';
 import { hashPassword } from '../src/auth/password-hasher';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { FakeClock, createTestApp } from './app';
+import { FakeClock, approveCloseout, createTestApp, deleteCloseouts } from './app';
 
 /**
  * Project master, blocks and cost codes (Phase 5): validation, assignment (404 for projects
@@ -86,6 +86,7 @@ async function cleanup() {
   await prisma.projectBlock.deleteMany({ where: { projectId: { in: ids } } });
   await prisma.numberCounter.deleteMany({ where: { scopeKey: { in: ids } } });
   await prisma.documentFolder.deleteMany({ where: { projectId: { in: ids } } });
+  await prisma.$transaction((tx) => deleteCloseouts(tx, ids));
   await prisma.project.deleteMany({ where: { id: { in: ids } } });
   await prisma.user.deleteMany({ where: { username: { startsWith: PREFIX } } });
 }
@@ -328,6 +329,9 @@ describe('status changes', () => {
     p = (await move('active')).body;
     expect(p).toMatchObject({ status: 'active', actualStart: '2026-12-01', statusNote: null });
     clock.advance(1000);
+    // Phase 32: completion needs an approved closeout.
+    expect((await move('completed')).body.code).toBe('PROJECT_CLOSURE_REQUIRED');
+    await approveCloseout(prisma, p.id);
     p = (await move('completed')).body;
     expect(p).toMatchObject({ status: 'completed', actualCompletion: '2026-12-01' });
     // A started project keeps its estimated dates.
