@@ -6,7 +6,6 @@ import {
   HttpException,
   HttpStatus,
   Inject,
-  Logger,
   Post,
   Req,
   Res,
@@ -52,8 +51,6 @@ const demoLoginSchema = z.object({ username: z.string().trim().min(1).max(120) }
 @Controller('auth')
 @NoPermissionRequired()
 export class AuthController {
-  private readonly logger = new Logger(AuthController.name);
-
   constructor(
     private readonly auth: AuthService,
     private readonly limiter: DatabaseAttemptLimiter,
@@ -80,15 +77,7 @@ export class AuthController {
     } catch (error) {
       const status = error instanceof HttpException ? error.getStatus() : 500;
       if (status === 400 || status === 401) {
-        try {
-          await this.limiter.recordFailure(key);
-        } catch (limiterError) {
-          this.logger.error(
-            'Could not record a failed authentication attempt.',
-            limiterError instanceof Error ? limiterError.stack : String(limiterError),
-          );
-          throw limiterError;
-        }
+        await this.limiter.recordFailure(key);
       }
       throw error;
     }

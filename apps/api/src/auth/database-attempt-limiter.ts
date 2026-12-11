@@ -32,7 +32,9 @@ export class DatabaseAttemptLimiter {
     const since = new Date(now.getTime() - this.windowMs);
     await this.db.$transaction(async (tx) => {
       // Serialize this address across API instances so bursts are counted consistently.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ipHash}, 34981))`;
+      // Advisory lock functions return PostgreSQL `void`, which `$queryRaw` cannot deserialize
+      // through Prisma's PostgreSQL adapter. Execute the statement without reading its result.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${ipHash}, 34981))`;
       await tx.authIpFailure.create({ data: { ipHash, attemptedAt: now } });
       // Expired rows no longer participate in decisions; prune in bounded batches.
       if (Math.random() < 0.02) {
