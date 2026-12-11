@@ -521,6 +521,7 @@ const EXPECTED_ROUTE_PERMISSIONS: Record<string, string> = {
   'PATCH /api/party-groups/:id': 'parties:edit',
   'DELETE /api/party-groups/:id': 'parties:delete',
   'GET /api/tds-categories': 'parties:view',
+  'POST /api/site-photos': 'site_photos:create',
   'GET /api/employees/attendance/self': 'attendance:view',
   'POST /api/employees/attendance/mobile': 'attendance:create',
   'GET /api/payroll/policies': 'payroll:view',
