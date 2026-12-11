@@ -55,11 +55,11 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | Indents                      |       | VAX      |         |        | VCEDX    | VC     | VA       | VA             | VA              | VC    |       |
 | RFQs and quotes              |       | VAX      |         |        | VCEADX   |        |          |                |                 |       |       |
 | RFQ awards not to the lowest |       | VA       |         |        |          |        |          |                |                 |       |       |
-| Purchase orders              |       | VAX      | VX      |        | VCEDX    | V      |          |                |                 |       |       |
+| Purchase orders              |       | VAX      | VX      |        | VCEADX   | V      |          |                |                 |       |       |
 | **Stores and inventory**     |       |          |         |        |          |        |          |                |                 |       |       |
 | Stock                        |       | VAX      | VX      |        | V        | VCEDX  |          |                | V               | VCE   |       |
 | **Equipment and hire**       |       |          |         |        |          |        |          |                |                 |       |       |
-| Hired items                  |       | VAX      | VX      |        |          | VCEDX  |          |                | V               | VC    |       |
+| Hired items                  |       | VAX      | VX      |        |          | VCEADX |          |                | V               | VC    |       |
 | **Accounts and finance**     |       |          |         |        |          |        |          |                |                 |       |       |
 | Party master                 |       | VAX      | VCEDX   |        | VCEX     |        |          |                |                 |       |       |
 | Vendor bank details ★        |       | VX       | VCEX    |        |          |        |          |                |                 |       |       |

@@ -27,7 +27,7 @@ export async function createTestApp(
     });
   if (options.clock) builder = builder.overrideProvider(CLOCK).useValue(options.clock);
   const moduleRef = await builder.compile();
-  const app = moduleRef.createNestApplication({ logger: false });
+  const app = moduleRef.createNestApplication({ logger: ['error'] });
   configureApp(app);
   await app.init();
   return app;

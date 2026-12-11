@@ -181,7 +181,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     requiresMfa: false,
     grants: parse({
       stock: 'vcedx',
-      hire: 'vcedx',
+      hire: 'vceadx',
       indents: 'vc',
       purchase_orders: 'v',
       projects: 'v',
