@@ -265,6 +265,15 @@ export function flattenFolders(nodes: readonly FolderNode[]): FolderNode[] {
 // Files
 
 /** Where a new file goes: a folder of a project, or an intake. Sent as query parameters. */
+/** Phone photo upload (Q15): the server picks the project's photo folder. */
+export const sitePhotoQuerySchema = z.object({
+  projectId: z.uuid(),
+  fileName: z.string().min(1, 'The file needs a name.').max(400),
+  title: z.string().trim().max(DOCUMENT_TITLE_MAX).optional(),
+  note: z.string().trim().max(300).optional(),
+});
+export type SitePhotoQuery = z.infer<typeof sitePhotoQuerySchema>;
+
 export const uploadDocumentQuerySchema = z
   .object({
     projectId: z.uuid().optional(),

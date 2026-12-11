@@ -52,7 +52,7 @@ Each phase has a user guide `docs/guides/phase-NN.md` and assumptions A152 to A1
 - **22 Tally:** `/tally`; demo adapter (Q3), ledger mappings, opening/trial-balance import, approved-journal XML/CSV export, monthly reconciliation.
 - **23 to 26 HR:** `/employees` (directory, attendance, leave), `/payroll` (dated pay and policy, immutable slips, zero demo statutory rates), `/labour-contractors` (monthly statements, maker/checker), `/employee-exits` (clearance, settlement, deactivation ends sessions).
 - **27 Site web:** `/site`; daily reports, one per project and day.
-- **28 to 29 Mobile:** SQLite queue for attendance check-in/out and photo capture; Site holds `documents:create` for uploads (A170, see Q15).
+- **28 to 29 Mobile:** SQLite queue for attendance check-in/out and photo capture; Site uploads through `POST /api/site-photos` with the `site_photos` permission (Q15 answered 11-12-2026: uploads only; no intakes, folders or BOQ import).
 - **30 Sales:** `/sales-crm`; leads, units, bookings, invoices, collections (development projects).
 - **31 Quality, Safety, Legal:** `/quality-register`, `/safety-register`, `/legal-register`.
 - **32 Project closure:** `/project-closure`; completion needs an approved closeout (API and database trigger).

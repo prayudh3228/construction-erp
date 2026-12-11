@@ -25,6 +25,7 @@ import {
   type BoqSummary,
   convertIntakeRequestSchema,
   createFolderRequestSchema,
+  sitePhotoQuerySchema,
   createIntakeRequestSchema,
   documentQuerySchema,
   documentSettingsSchema,
@@ -165,6 +166,23 @@ export class DocumentsController {
     const q = parseBody(uploadDocumentQuerySchema, query);
     const max = await this.documents.maxFileBytes();
     return this.documents.upload(auth, q, () => readUpload(req, max));
+  }
+
+  @Post('site-photos')
+  @RequirePermission('site_photos', 'create')
+  @ApiOperation({
+    summary:
+      "Phone capture: upload a photo (application/octet-stream) into the project's photo folder",
+  })
+  async uploadSitePhoto(
+    @CurrentAuth() auth: Authenticated,
+    @Query() query: unknown,
+    @Req() req: Request,
+  ): Promise<DocumentSummary> {
+    const q = parseBody(sitePhotoQuerySchema, query);
+    const folderId = await this.folders.sitePhotoFolder(auth, q.projectId);
+    const max = await this.documents.maxFileBytes();
+    return this.documents.upload(auth, { ...q, folderId }, () => readUpload(req, max));
   }
 
   @Get('documents/:id')

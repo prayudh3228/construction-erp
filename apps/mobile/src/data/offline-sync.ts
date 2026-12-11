@@ -1,11 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 import {
   CLIENT_HEADER,
-  createFolderRequestSchema,
-  documentFolderSchema,
   documentSummarySchema,
-  flattenFolders,
-  folderTree,
   mobileAttendanceResultSchema,
   toIsoDateInIndia,
 } from '@erp/shared';
@@ -251,47 +247,16 @@ export function syncPendingAttendance(): Promise<void> {
       }
       for (const row of captures) {
         if (row.owner_id !== session.me.user.id) continue;
-        const folders = await apiFetch(
-          '/document-folders?projectId=' + encodeURIComponent(row.project_id),
-          {
-            token,
-            schema: {
-              parse: (value: unknown) =>
-                Array.isArray(value)
-                  ? value.map((item) => documentFolderSchema.parse(item))
-                  : (() => {
-                      throw new Error('Invalid folder list');
-                    })(),
-            },
-          },
-        );
-        let folderId =
-          flattenFolders(folderTree(folders)).find((item) =>
-            /photo|image|site record/i.test(item.path),
-          )?.id ?? folders[0]?.id;
-        if (!folderId) {
-          const created = await apiFetch('/document-folders', {
-            method: 'POST',
-            token,
-            body: createFolderRequestSchema.parse({
-              projectId: row.project_id,
-              name: 'Site Photos',
-            }),
-            schema: documentFolderSchema,
-          });
-          folderId = created.id;
-        }
-        if (!folderId) throw new Error('No project folder is available for site photos.');
+        // Q15: the server picks the project's photo folder; Site may upload, not manage folders.
         const title = `${row.kind === 'progress' ? 'Progress photo' : row.kind === 'delivery' ? 'Delivery challan' : 'Site voucher'}${row.caption ? ` · ${row.caption}` : ''}`;
         const query = new URLSearchParams({
           projectId: row.project_id,
-          folderId,
           fileName: `site-${row.kind}-${row.id}.jpg`,
           title,
           note: row.caption,
         });
         const response = await FileSystem.uploadAsync(
-          `${apiBaseUrl()}/documents?${query.toString()}`,
+          `${apiBaseUrl()}/site-photos?${query.toString()}`,
           row.file_uri,
           {
             httpMethod: 'POST',

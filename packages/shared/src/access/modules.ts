@@ -36,6 +36,7 @@ export const MODULE_KEYS = [
   'schedule_baseline',
   // Execution (site)
   'site_reports',
+  'site_photos',
   // Purchase
   'indents',
   'rfqs',
@@ -174,6 +175,15 @@ export const MODULES: readonly ModuleInfo[] = [
     department: 'execution',
     actions: ALL,
     phase: 27,
+  },
+  {
+    key: 'site_photos',
+    label: 'Site photo uploads',
+    description:
+      'Send progress photos, delivery challans and site vouchers from the phone into the project files (create). Does not open intakes, folders or BOQ import.',
+    department: 'execution',
+    actions: ['view', 'create'],
+    phase: 29,
   },
   {
     key: 'indents',

@@ -44,13 +44,14 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | **Planning**                 |       |          |         |        |          |        |          |                |                 |       |       |
 | Project master               | V     | VCEAX    | V       | V      | V        | V      | VCEX     | VCEX           | VCEX            | V     | V     |
 | Cost codes                   |       | VAX      | V       | V      | V        | V      | VCEDX    | VCEDX          | VCEDX           | V     |       |
-| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | VC    | V     |
+| Project documents            |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     | V     |
 | Estimates and budget         |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           |       |       |
 | Tender pricing ★             |       | VAX      |         |        |          |        | VCEX     | VCEX           | VCEX            |       |       |
 | Schedule                     |       | VAX      |         |        |          |        | VCEDX    | VCEDX          | VCEDX           | V     |       |
 | Schedule baseline proposals  |       | V        |         |        |          |        | V        | VC             | VC              |       |       |
 | **Execution (site)**         |       |          |         |        |          |        |          |                |                 |       |       |
 | Site progress                |       | VAX      |         |        |          |        | VX       | VX             | VX              | VCEDX |       |
+| Site photo uploads           |       | V        |         |        |          |        |          |                |                 | VC    |       |
 | **Purchase**                 |       |          |         |        |          |        |          |                |                 |       |       |
 | Indents                      |       | VAX      |         |        | VCEDX    | VC     | VA       | VA             | VA              | VC    |       |
 | RFQs and quotes              |       | VAX      |         |        | VCEADX   |        |          |                |                 |       |       |
@@ -100,6 +101,7 @@ V view, C create, E edit, A approve, D delete, X export. ★ sensitive. Empty: n
 | Schedule                        | `schedule`             | Planning             | VCEADX          | 9              |
 | Schedule baseline proposals     | `schedule_baseline`    | Planning             | VC----          | 9              |
 | Site progress                   | `site_reports`         | Execution (site)     | VCEADX          | 27             |
+| Site photo uploads              | `site_photos`          | Execution (site)     | VC----          | 29             |
 | Indents                         | `indents`              | Purchase             | VCEADX          | 10             |
 | RFQs and quotes                 | `rfqs`                 | Purchase             | VCEADX          | 11             |
 | RFQ awards not to the lowest    | `rfq_award_exceptions` | Purchase             | V--A--          | 11             |
