@@ -166,7 +166,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     grants: parse({
       indents: 'vcedx',
       rfqs: 'vceadx',
-      purchase_orders: 'vcedx',
+      purchase_orders: 'vceadx',
       parties: 'vcex',
       projects: 'v',
       cost_codes: 'v',

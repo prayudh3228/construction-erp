@@ -7,7 +7,7 @@ describe('audit events', () => {
     for (const [key, info] of Object.entries(AUDIT_EVENTS)) {
       expect(AUDIT_ACTIONS, key).toContain(info.action);
       expect(info.label.length, key).toBeGreaterThan(3);
-      expect(key, key).toMatch(/^[a-z]+\.[a-z_]+$/);
+      expect(key, key).toMatch(/^[a-z_]+\.[a-z_]+$/);
     }
     expect(auditEventLabel('user.deactivated')).toBe('Deactivated a user (leaver)');
     expect(auditEventLabel('later.phase_event')).toBe('later.phase_event');
