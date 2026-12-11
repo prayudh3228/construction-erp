@@ -89,6 +89,31 @@ export class FoldersService {
     return tx.documentFolder.findMany({ where: { projectId } });
   }
 
+  /**
+   * Q15 (owner, 11-12-2026): where phone photos go. The project's own photo folder when there is
+   * one (a top-level folder whose name mentions photos, images or site records), else a new
+   * top-level "Site Photos" folder. Callers hold site_photos create, not documents create.
+   */
+  async sitePhotoFolder(auth: Authenticated, projectId: string): Promise<string> {
+    await this.access.assertVisible(auth, projectId);
+    const rows = await this.prisma.documentFolder.findMany({
+      where: { projectId },
+      orderBy: { name: 'asc' },
+    });
+    const found = rows.find((r) => r.parentId === null && /photo|image|site record/i.test(r.name));
+    if (found) return found.id;
+    try {
+      return (await this.create(auth, { projectId, name: 'Site Photos' })).id;
+    } catch (e) {
+      // Made by another upload at the same moment.
+      const again = await this.prisma.documentFolder.findFirst({
+        where: { projectId, parentId: null, name: { equals: 'Site Photos', mode: 'insensitive' } },
+      });
+      if (again) return again.id;
+      throw e;
+    }
+  }
+
   async create(auth: Authenticated, req: CreateFolderRequest): Promise<DocumentFolder> {
     const project = await this.access.assertVisible(auth, req.projectId);
     try {

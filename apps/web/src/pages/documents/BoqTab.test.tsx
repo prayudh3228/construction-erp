@@ -95,12 +95,10 @@ describe('Project page: BOQ tab', () => {
     );
   });
 
-  it('gives the site role no approve, delete or export actions', async () => {
-    // Since Phase 29 Site holds documents create (phone photo uploads, A170), which also opens
-    // BOQ import and revision; see OPEN_QUESTIONS Q15.
+  it('gives the site role no actions', async () => {
     await open(roleAccess('site'));
     await lines().findByText('Earthwork');
-    for (const name of [/Approve/, /Delete draft/, /Export/]) {
+    for (const name of [/Import from Excel/, /Approve/, /New revision/, /Delete draft/, /Export/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
   });
